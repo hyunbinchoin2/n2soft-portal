@@ -208,3 +208,12 @@ tr.off td b,tr.off .mono{color:var(--mute)}
 .tag{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:999px;background:var(--mist);color:var(--body);font-size:13px;font-weight:500;white-space:nowrap;vertical-align:middle}
 .svc-cell b .tag{margin-left:6px}
 .tag-sso{background:#fbeff0;color:var(--brand)}
+/* 포털: 로그인 방식별 묶음 */
+.svc-group{margin-top:36px}
+.svc-group:first-child{margin-top:24px}
+.svc-group .sec-head{margin-bottom:0;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.svc-group h2{display:flex;align-items:center;gap:8px;font-size:17px}
+.svc-group h2::before{content:"";flex:none;width:8px;height:8px;border-radius:2px;background:var(--field)}
+.svc-group-sso h2::before{background:var(--brand)}
+.svc-group .grid{margin-top:16px}
+@media(max-width:600px){.svc-group .sec-head{flex-direction:column;align-items:flex-start;gap:2px}}

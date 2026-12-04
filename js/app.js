@@ -276,7 +276,7 @@
     var lead = (me.role === 'admin'
       ? '관리자 계정이라 공개된 서비스 ' + list.length + '개를 모두 볼 수 있습니다.'
       : esc(me.name) + '님(' + esc(me.dept) + ')이 쓸 수 있는 서비스는 ' + list.length + '개입니다.') +
-      (list.length > 1 ? ' 별표를 누르면 맨 앞에 고정됩니다.' : '');
+      (list.length > 1 ? (loginKinds(list) > 1 ? ' 별표를 누르면 같은 묶음 맨 앞에 고정됩니다.' : ' 별표를 누르면 맨 앞에 고정됩니다.') : '');
     var chips = cats.length > 2 ? '<div class="chips" role="group" aria-label="분류">' + cats.map(function (c) {
       var n = c === '전체' ? list.length : list.filter(function (s) { return s.category === c; }).length;
       return '<button type="button" class="chip" data-act="cat" data-v="' + esc(c) + '" aria-pressed="' + (c === ui.cat) + '">' + esc(c) + '<span class="n">' + n + '</span></button>';
@@ -289,27 +289,44 @@
       }).join('') + '</div></section>' : '';
     return flashHtml() + '<div class="head"><div><h1>안녕하세요, ' + esc(me.name) + '님</h1><p class="lead">' + lead + '</p></div>' +
       (list.length ? '<div class="search">' + I.search + '<label class="sr" for="svc-search">서비스 검색</label><input class="in" id="svc-search" type="search" value="' + esc(ui.q) + '" placeholder="서비스 이름이나 주소로 검색" autocomplete="off"></div>' : '') +
-      '</div>' + chips + '<div id="cards" class="grid">' + cardsHtml() + '</div>' + lockedHtml;
+      '</div>' + chips + '<div id="cards">' + cardsHtml() + '</div>' + lockedHtml;
   }
+  // 로그인 방식별 묶음. 이 순서대로 보여 줍니다.
+  var LOGIN_GROUPS = [
+    { type: 'sso', title: '자동 로그인', hint: '포털 계정으로 바로 들어갑니다.' },
+    { type: 'own', title: '서비스별 로그인', hint: '서비스마다 따로 로그인합니다.' },
+    { type: 'none', title: '로그인 필요 없음', hint: '로그인 없이 볼 수 있는 페이지입니다.' }
+  ];
+  function loginKinds(list) { var seen = {}; list.forEach(function (s) { seen[loginType(s)] = 1; }); return Object.keys(seen).length; }
   function cardsHtml() {
     var favs = data.favs, q = ui.q.trim().toLowerCase();
     var list = mine().filter(function (s) {
       return (ui.cat === '전체' || s.category === ui.cat) && (!q || (s.name + ' ' + s.description + ' ' + s.url).toLowerCase().indexOf(q) >= 0);
     });
     list.sort(function (a, b) { return (favs.indexOf(b.id) >= 0 ? 1 : 0) - (favs.indexOf(a.id) >= 0 ? 1 : 0); });
-    if (!list.length) return '<div class="empty">' + (q ? '‘' + esc(ui.q.trim()) + '’ 검색 결과가 없습니다.' : '아직 쓸 수 있는 서비스가 없습니다.' + (data.locked.length ? ' 필요한 서비스는 아래에서 권한을 요청하세요.' : ' 관리자에게 문의하세요.')) + '</div>';
-    return list.map(function (s) {
-      var fav = favs.indexOf(s.id) >= 0;
-      return '<article class="card"><div class="card-top">' + iconHtml(s.name, s.icon) +
-        '<div class="card-t"><h3>' + esc(s.name) + '</h3><div class="mono">' + esc(hostOf(s.url)) + '</div></div>' +
-        '<button class="star" type="button" data-act="fav" data-id="' + esc(s.id) + '" aria-pressed="' + fav + '" aria-label="' + esc(s.name) + (fav ? ' 즐겨찾기 해제' : ' 즐겨찾기에 추가') + '">' + I.star + '</button></div>' +
-        (s.description ? '<p class="desc">' + esc(s.description) + '</p>' : '') +
-        '<div class="card-foot"><span class="meta">' + esc(s.category) + ' · 담당 ' + esc(ownerName(s.owner_email)) + loginTag(s) + '</span>' +
-        (loginType(s) === 'sso'
-          ? '<button class="btn btn-dark btn-sm" type="button" data-act="openSso" data-id="' + esc(s.id) + '">열기' + I.ext + '<span class="sr"> (새 창, 자동 로그인)</span></button>'
-          : '<a class="btn btn-dark btn-sm" href="' + esc(s.url) + '" target="_blank" rel="noopener noreferrer">열기' + I.ext + '<span class="sr"> (새 창)</span></a>') +
-        '</div></article>';
+    if (!list.length) return '<div class="grid"><div class="empty">' + (q ? '‘' + esc(ui.q.trim()) + '’ 검색 결과가 없습니다.' : '아직 쓸 수 있는 서비스가 없습니다.' + (data.locked.length ? ' 필요한 서비스는 아래에서 권한을 요청하세요.' : ' 관리자에게 문의하세요.')) + '</div></div>';
+    var groups = LOGIN_GROUPS.map(function (g) {
+      return { g: g, items: list.filter(function (s) { return loginType(s) === g.type; }) };
+    }).filter(function (x) { return x.items.length; });
+    // 한 가지 방식뿐이면 묶음 제목 없이 그대로 보여 줍니다.
+    if (groups.length < 2) return '<div class="grid">' + list.map(cardHtml).join('') + '</div>';
+    return groups.map(function (x) {
+      var id = 'sg-' + x.g.type;
+      return '<section class="svc-group svc-group-' + x.g.type + '" aria-labelledby="' + id + '"><div class="sec-head"><h2 id="' + id + '">' + x.g.title + ' <span class="n">' + x.items.length + '</span></h2>' +
+        '<span class="hint">' + x.g.hint + '</span></div><div class="grid">' + x.items.map(cardHtml).join('') + '</div></section>';
     }).join('');
+  }
+  function cardHtml(s) {
+    var fav = data.favs.indexOf(s.id) >= 0;
+    return '<article class="card"><div class="card-top">' + iconHtml(s.name, s.icon) +
+      '<div class="card-t"><h3>' + esc(s.name) + '</h3><div class="mono">' + esc(hostOf(s.url)) + '</div></div>' +
+      '<button class="star" type="button" data-act="fav" data-id="' + esc(s.id) + '" aria-pressed="' + fav + '" aria-label="' + esc(s.name) + (fav ? ' 즐겨찾기 해제' : ' 즐겨찾기에 추가') + '">' + I.star + '</button></div>' +
+      (s.description ? '<p class="desc">' + esc(s.description) + '</p>' : '') +
+      '<div class="card-foot"><span class="meta">' + esc(s.category) + ' · 담당 ' + esc(ownerName(s.owner_email)) + loginTag(s) + '</span>' +
+      (loginType(s) === 'sso'
+        ? '<button class="btn btn-dark btn-sm" type="button" data-act="openSso" data-id="' + esc(s.id) + '">열기' + I.ext + '<span class="sr"> (새 창, 자동 로그인)</span></button>'
+        : '<a class="btn btn-dark btn-sm" href="' + esc(s.url) + '" target="_blank" rel="noopener noreferrer">열기' + I.ext + '<span class="sr"> (새 창)</span></a>') +
+      '</div></article>';
   }
   function renderCards() { var el = document.getElementById('cards'); if (me && el) el.innerHTML = cardsHtml(); }
 
