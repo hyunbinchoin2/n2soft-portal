@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>엔투소프트 통합 포털</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="css/style.css">
+<script>
+/* 오류가 나면 화면 아래에 보여 줍니다 (PoC 진단용). */
+(function () {
+  function show(msg) {
+    try {
+      var d = document.getElementById('n2-err');
+      if (!d) {
+        d = document.createElement('div'); d.id = 'n2-err'; d.setAttribute('role', 'alert');
+        d.style.cssText = 'position:fixed;left:16px;right:16px;bottom:16px;z-index:99;max-width:720px;margin:0 auto;padding:12px 16px;border-radius:10px;background:#fff;border:1px solid #b42318;color:#b42318;font:14px/1.5 sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.12)';
+        (document.body || document.documentElement).appendChild(d);
+      }
+      d.textContent = '오류가 생겼습니다. 이 문구를 그대로 알려 주세요: ' + msg;
+    } catch (e) {}
+  }
+  window.addEventListener('error', function (e) { show((e.message || '알 수 없는 오류') + (e.lineno ? ' (줄 ' + e.lineno + ')' : '')); });
+  window.addEventListener('unhandledrejection', function (e) { show(String(e.reason)); });
+})();
+</script>
+</head>
+<body>
+<noscript><p style="padding:40px 20px;text-align:center;font:15px sans-serif">자바스크립트가 꺼져 있어 포털을 열 수 없습니다. 브라우저 설정에서 자바스크립트를 켜 주세요.</p></noscript>
+<div id="app"><p style="padding:40px 20px;text-align:center;font:15px sans-serif;color:#5b616b">포털을 불러오는 중입니다. 이 문구가 계속 보이면 자바스크립트가 막혀 있는지 확인해 주세요.</p></div>
+<!-- 서비스, 계정, 부서 설정은 config.js 에서 바꿉니다. -->
+<script src="config.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
