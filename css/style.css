@@ -203,3 +203,8 @@ tr.off td b,tr.off .mono{color:var(--mute)}
 .login-card .steps{margin:0}
 [hidden]{display:none!important}
 .sub b{color:var(--ink);font-weight:600}
+/* v7: 로그인 방식 표시 */
+.meta{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.tag{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:999px;background:var(--mist);color:var(--body);font-size:13px;font-weight:500;white-space:nowrap;vertical-align:middle}
+.svc-cell b .tag{margin-left:6px}
+.tag-sso{background:#fbeff0;color:var(--brand)}

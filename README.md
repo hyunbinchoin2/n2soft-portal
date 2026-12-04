@@ -6,6 +6,7 @@
 - **계정은 관리자가 발급**합니다. 발급되지 않은 메일로는 가입도 로그인도 되지 않습니다.
 - 로그인한 직원에게 **권한이 있는 서비스만** 내려갑니다. 서비스 주소는 페이지 소스에 들어 있지 않습니다.
 - 관리 콘솔에서 **URL만 넣으면** 서비스 카드가 만들어집니다.
+- 연동한 서비스(지금은 EOS)는 포털에서 [열기]만 누르면 **메일 인증 없이 바로 로그인**됩니다(SSO).
 
 화면은 GitHub Pages(정적 파일)에 올리고, 로그인 메일 발송과 데이터 저장은 [Supabase](https://supabase.com)가 맡습니다.
 
@@ -13,7 +14,8 @@
 직원 브라우저 ──▶ GitHub Pages (index.html, js, css)
       │
       └──▶ Supabase ── Auth: 인증번호 메일 발송·확인
-                    └─ Postgres: 계정·서비스·권한 (행 단위 보안으로 보호)
+                    ├─ Postgres: 계정·서비스·권한 (행 단위 보안으로 보호)
+                    └─ Edge Function sso-ticket: 자동 로그인 티켓 발급 ──▶ EOS 등 연동 서비스
 ```
 
 ---
@@ -23,11 +25,16 @@
 | 경로 | 내용 |
 |---|---|
 | `index.html` | 진입 페이지 |
-| `config.js` | **Supabase 연결 정보, 메일 도메인, 부서·분류 목록** |
+| `config.js` | **Supabase 연결 정보, 메일 도메인, 서비스 분류 목록** (부서는 관리 콘솔에서 관리) |
 | `js/app.js` | 포털 동작 (메일 인증, 권한, 관리 콘솔) |
 | `css/style.css` | 화면 스타일 |
-| `supabase/schema.sql` | **DB 테이블, 권한 규칙, 초기 관리자와 서비스.** Supabase에서 한 번 실행합니다 |
+| `supabase/schema.sql` | **DB 테이블, 권한 규칙, 초기 관리자와 서비스.** 새로 설치할 때 Supabase에서 한 번 실행합니다 |
+| `supabase/upgrade-v6.sql` | 이미 설치해 쓰던 DB에 부서 관리 기능을 더하는 업그레이드 |
+| `supabase/upgrade-v7.sql` | 이미 설치해 쓰던 DB에 서비스별 로그인 방식(SSO 등)을 더하는 업그레이드 |
+| `supabase/functions/sso-ticket/index.ts` | 자동 로그인(SSO) 티켓을 만드는 Supabase 서버 함수 |
 | `assets/n2soft-logo.png` | 회사 로고 |
+| `assets/favicon.ico` 외 아이콘 | 브라우저 탭·홈 화면 아이콘 |
+| `assets/og-image.png` | 링크 공유 미리보기 이미지 (1200×630) |
 | `assets/icons/` | 서비스 아이콘 이미지를 넣는 폴더 (선택) |
 | `.nojekyll` | GitHub Pages가 파일을 그대로 내보내게 하는 빈 파일 |
 
@@ -79,6 +86,8 @@ Supabase 기본 메일은 로그인 **링크**를 보냅니다. 이 포털은 **
 **② 인증번호 유효 시간**
 
 같은 화면의 Email 설정에서 **Email OTP Expiration**을 `600`(10분) 정도로 줄이는 것을 권장합니다. **Email OTP Length**는 `6`이면 됩니다.
+
+로그인 화면의 "10분 안에 입력하세요" 안내는 `config.js`의 `CODE_VALID_MINUTES`(기본 10)를 씁니다. 유효 시간을 다르게 정했다면 이 값도 함께 바꾸세요.
 
 **③ 메일 내용 바꾸기**
 
@@ -227,12 +236,76 @@ SUPABASE_KEY: 'sb_publishable_...',
   - 권한 요청을 승인한 직원은 부서와 상관없이 개별로 열립니다.
 - **공개** 스위치를 끄면 담당자와 관리자 외에는 보이지 않습니다.
 - **아이콘**은 내장 아이콘을 고르거나, 사이트 favicon을 쓰거나, 이미지를 올릴 수 있습니다.
+- **로그인 방식**은 카드에 표시되는 꼬리표와 [열기] 동작을 정합니다.
+  - **서비스에서 따로 로그인**(기본): 그냥 주소를 엽니다. 꼬리표 없음.
+  - **포털 계정으로 자동 로그인 (SSO)**: [열기]를 누르면 포털이 1회용 티켓을 붙여 엽니다. 서비스 쪽에도 연동 코드가 있어야 합니다. 아래 '서비스 자동 로그인(SSO) 연결'을 보세요.
+  - **로그인 필요 없음**: 뉴스처럼 누구나 보는 페이지. '로그인 필요 없음' 꼬리표가 붙습니다.
 
-### 부서와 분류 바꾸기
+### 부서 관리
 
-`config.js`의 `GROUPS`(부서)와 `CATS`(분류)를 고치고 커밋하면 됩니다.
+**관리 콘솔 → 부서**에서 부서를 추가하거나 이름을 바꾸고 지웁니다.
 
-부서 이름을 바꿨다면 이미 발급한 계정의 부서와 서비스의 접근 권한도 관리 콘솔에서 맞춰 주세요.
+- **이름을 바꾸면** 그 부서 직원들의 부서와, 그 부서에 열어 둔 서비스 접근 권한이 함께 바뀝니다.
+- **소속 직원이 있는 부서는 지울 수 없습니다.** 계정 탭에서 직원의 부서를 먼저 옮기세요.
+- 부서를 지우면 서비스 접근 권한에서도 빠집니다.
+- 직원 한 명의 부서는 **관리 콘솔 → 계정**의 부서 칸에서 바꿉니다.
+
+서비스 분류(업무·개발·영업·경영)는 `config.js`의 `CATS`를 고치고 커밋하면 바뀝니다.
+
+### 서비스 자동 로그인(SSO) 연결
+
+포털에 로그인한 직원이 [열기]를 누르면, 그 서비스에 메일 인증 없이 들어가게 합니다. 지금은 EOS(eos.n2soft.co.kr)가 연동되어 있습니다.
+
+**동작 방식**
+
+1. [열기]를 누르면 Supabase 서버 함수 `sso-ticket`이 권한을 다시 확인합니다(카드가 보이는 사람만 열 수 있음).
+2. 2분 동안 한 번만 쓸 수 있는 티켓(서명된 JWT)을 만들어 `https://eos.n2soft.co.kr/#sso=티켓`으로 새 탭을 엽니다.
+   - `#` 뒤 값은 서버 로그나 다른 사이트로 전달되지 않고, EOS 화면이 꺼낸 즉시 주소에서 지웁니다.
+3. EOS 서버가 서명, 발급처, 대상, 만료, 재사용 여부를 확인하고, **같은 메일의 EOS 계정**으로 로그인시킵니다.
+   - EOS 계정은 지금처럼 EOS 관리 화면에서 만듭니다. 포털 계정만 있고 EOS 계정이 없으면 들어가지 못합니다.
+   - 기본 설정은 OTP 앱 인증은 그대로 거칩니다(메일 인증만 생략). EOS의 `PORTAL_SSO_REQUIRE_OTP=false`로 OTP까지 생략할 수 있습니다.
+
+**설정 순서 (처음 한 번)**
+
+1. **비밀 값 만들기.** 포털과 EOS가 함께 쓰는 40자 이상 임의 문자열을 하나 만듭니다. 아래 중 편한 것으로 만드세요.
+   ```
+   python3 -c "import secrets;print(secrets.token_urlsafe(48))"
+   openssl rand -base64 48
+   ```
+   이 값은 저장소, `config.js`, 메신저에 남기지 마세요. 아래 2곳에만 넣습니다.
+2. **Supabase에 비밀 값 넣기.** Supabase 대시보드 → **Edge Functions → Secrets**에서 추가합니다.
+   - Name `SSO_SECRET_EOS`, Value: 1번 값
+   - (선택) Name `PORTAL_ORIGINS`, Value `https://hyunbinchoin2.github.io` — 포털 주소에서 온 요청만 받습니다. 회사 도메인을 연결하면 그 주소도 쉼표로 덧붙입니다.
+3. **서버 함수 배포.** 둘 중 하나로 합니다.
+   - 대시보드: **Edge Functions → Deploy a new function → Via Editor**. 함수 이름을 `sso-ticket`으로 하고, `supabase/functions/sso-ticket/index.ts` 내용을 통째로 붙여 넣은 뒤 **Deploy**.
+   - CLI: 저장소 폴더에서 `supabase functions deploy sso-ticket --project-ref <프로젝트 ID>`
+   - 배포 후 [열기]에서 `Invalid JWT` 오류가 나면, 함수 **Details**에서 **Verify JWT(Enforce JWT Verification)**를 끄고 저장하세요. 함수가 직접 포털 로그인을 확인하므로 꺼도 안전합니다.
+4. **EOS에 같은 비밀 값 넣기.** Render → EOS 서비스 → **Environment**에 `PORTAL_SSO_SECRET` = 1번 값을 넣고 저장합니다. 그리고 EOS 저장소에 연동 코드가 들어간 파일을 올려 배포합니다(EOS README의 '통합 포털 자동 로그인(SSO)' 참고). EOS DB 테이블은 시작할 때 자동으로 만들어집니다.
+5. **포털에서 켜기.** **관리 콘솔 → 서비스**에서 EOS를 편집해, 로그인 방식을 **포털 계정으로 자동 로그인 (SSO)**, SSO 대상 이름을 `eos`로 저장합니다.
+6. **확인.** 포털 카드에 '자동 로그인' 꼬리표가 붙고, [열기]를 누르면 EOS가 메일 인증 없이 OTP 단계로 열리면 됩니다.
+
+5번은 1~4번이 끝난 뒤에 하세요. 그 전까지 EOS 카드는 지금처럼 일반 링크로 열립니다.
+
+**다른 서비스를 더 연동할 때**
+
+- 대상 이름을 정합니다(예: `crm`). Supabase Secrets에 `SSO_SECRET_CRM`을 새로 넣습니다. 서비스마다 비밀 값을 따로 쓰므로, 한 서비스의 값이 새어도 다른 서비스로는 들어갈 수 없습니다.
+- 그 서비스에 티켓 확인 코드를 넣습니다. 티켓은 HS256 JWT이고 내용은 `iss=n2soft-portal`, `aud=대상 이름`, `sub`·`email`, `name`, `dept`, `role`, `exp`(2분), `jti`(1회용 번호)입니다. EOS의 `backend/app/routers/sso.py`를 본보기로 쓰면 됩니다.
+
+**나중에 표준 SSO 서버로 바꿀 때**
+
+티켓 내용은 표준 로그인(OIDC)의 ID 토큰과 같은 이름(`iss`, `aud`, `sub`, `email`, `exp`)으로 만들어 두었습니다. 표준 인증 서버(예: Keycloak)로 옮길 때는 `sso-ticket` 함수 대신 그 서버를 쓰고, 각 서비스의 티켓 확인 부분을 OIDC 로그인으로 바꾸면 됩니다. 메일로 계정을 찾는 방식과 관리 콘솔의 '자동 로그인' 설정은 그대로 둘 수 있습니다.
+
+### 링크 공유 미리보기 주소 넣기
+
+카카오톡이나 슬랙에 포털 주소를 붙여 넣으면 로고 이미지와 설명이 미리보기로 나옵니다. 배포한 뒤 한 번만 설정하면 됩니다.
+
+1. `index.html`의 `og:url`, `og:image`, `twitter:image` 세 곳에 실제 포털 주소가 들어 있는지 확인합니다. 지금은 `https://hyunbinchoin2.github.io/n2soft-portal/`로 들어 있고, 회사 도메인을 연결하면 그 주소로 바꿉니다.
+   - 예: `https://portal.n2soft.co.kr/`
+   - 예: `https://<계정>.github.io/n2soft-portal/`
+2. 커밋하고 배포합니다.
+3. 카카오톡은 미리보기를 한동안 저장해 둡니다. 예전 모습이 보이면 [카카오 공유 디버거](https://developers.kakao.com/tool/debugger/sharing)에 주소를 넣고 캐시를 초기화하세요.
+
+미리보기 문구에는 서비스 이름이나 주소가 들어가지 않습니다.
 
 ### 회사 도메인 연결 (선택)
 
@@ -257,6 +330,10 @@ SUPABASE_KEY: 'sb_publishable_...',
 - **로그인 화면**
   - 발급되지 않은 메일을 넣어도 "인증번호를 보냈습니다"와 같은 화면이 나옵니다.
   - 그래서 밖에서 어떤 메일이 발급됐는지 알 수 없습니다.
+- **자동 로그인(SSO)**
+  - 티켓은 서버 함수에서만 만들어집니다. 비밀 값은 Supabase Secrets와 연동 서비스의 환경 변수에만 있고, 화면 파일에는 없습니다.
+  - 티켓은 2분 안에 한 번만 쓸 수 있고, 대상 서비스 이름이 맞아야 받아집니다.
+  - 서버 함수는 요청한 직원의 로그인 정보로 DB를 읽으므로, 포털과 똑같은 권한 규칙이 적용됩니다.
 - **외부 파일**
   - 로그인 라이브러리(supabase-js 2.119.0)는 버전을 고정했습니다.
   - 무결성 값(`integrity`)으로 위변조된 파일은 실행되지 않습니다.
@@ -275,9 +352,40 @@ SUPABASE_KEY: 'sb_publishable_...',
 | 메일에 숫자가 아니라 링크가 온다 | 3단계 ③의 두 템플릿에 `{{ .Token }}`을 넣었는지 |
 | 인증번호가 틀리다고 나온다 | 가장 최근에 받은 번호인지, 유효 시간(기본 1시간, 권장 10분)이 지났는지 |
 | 로그인 후 "발급한 계정이 아니거나 사용이 중지된 계정" | `members`에 그 메일이 있고 `active`가 켜져 있는지 |
+| 관리 콘솔에 로그인 방식이 안 보이고 "upgrade-v7.sql" 안내가 나온다 | SQL Editor에서 `supabase/upgrade-v7.sql`을 실행했는지 |
+| [열기]에서 "서버 함수(sso-ticket)가 아직 배포되지 않았습니다" | Edge Functions에 `sso-ticket`이라는 이름으로 배포됐는지 |
+| [열기]에서 "Invalid JWT" | 함수 Details의 Verify JWT를 껐는지 (설정 순서 3번) |
+| [열기]에서 "SSO 비밀 키(SSO_SECRET_EOS)가 설정되지 않았습니다" | Supabase Secrets에 `SSO_SECRET_EOS`가 있는지, 32자 이상인지 |
+| EOS에서 "로그인 정보가 올바르지 않거나 만료되었습니다" | Render의 `PORTAL_SSO_SECRET`과 Supabase의 `SSO_SECRET_EOS`가 같은 값인지, 서버 시계가 맞는지 |
+| EOS에서 "이 메일로 만든 계정이 없습니다" | EOS 관리 → 사용자에 포털과 같은 메일로 계정이 있는지 |
 | 고친 내용이 안 보인다 | 저장소 Actions에서 Pages 배포가 끝났는지, Ctrl + Shift + R로 강력 새로고침 |
 
 ---
+
+## v7로 올리기 (자동 로그인 추가)
+
+1. Supabase **SQL Editor**에서 실행합니다. 여러 번 실행해도 안전합니다.
+   - v5를 쓰고 있다면: `supabase/upgrade-v6.sql` 다음에 `supabase/upgrade-v7.sql`
+   - v6를 쓰고 있다면: `supabase/upgrade-v7.sql`만
+2. GitHub 저장소에 아래 파일을 새것으로 바꿔 올립니다. **`config.js`는 덮어쓰지 마세요.** 넣어 둔 Supabase 주소와 키가 지워집니다.
+   - `index.html`, `js/app.js`, `css/style.css`, `README.md`
+   - `supabase/` 폴더 전체 (`upgrade-v7.sql`, `functions/sso-ticket/index.ts` 포함)
+   - v5에서 바로 올린다면 `assets/` 폴더의 새 아이콘 파일도
+3. '서비스 자동 로그인(SSO) 연결'의 설정 순서를 따라 EOS를 연동합니다.
+
+1번 전에 2번을 먼저 올려도 포털은 동작합니다. 그동안 서비스 편집 화면에 업그레이드 안내가 보이고, 모든 서비스는 일반 링크로 열립니다.
+
+## v6로 올리기 (이미 v5를 쓰고 있을 때)
+
+1. Supabase **SQL Editor**에서 `supabase/upgrade-v6.sql`을 한 번 실행합니다. 부서 목록 테이블이 생기고, 지금 쓰는 부서가 그대로 옮겨집니다.
+2. GitHub 저장소에 아래 파일을 새것으로 바꿔 올립니다. **`config.js`는 덮어쓰지 마세요.** 넣어 둔 Supabase 주소와 키가 지워집니다.
+   - `index.html`
+   - `js/app.js`
+   - `css/style.css`
+   - `assets/` 폴더의 새 파일: `favicon.ico`, `favicon-32.png`, `icon-192.png`, `icon-512.png`, `apple-touch-icon.png`, `og-image.png`
+3. Supabase **Authentication → URL Configuration**의 Site URL이 `https://hyunbinchoin2.github.io/n2soft-portal/`인지 확인합니다.
+
+1번을 하기 전에 2번을 먼저 올려도 포털은 동작합니다. 다만 그동안 부서 탭에는 업그레이드 안내가 보이고, 부서 목록은 `config.js`의 목록을 씁니다.
 
 ## 이전 PoC에서 바뀐 점
 

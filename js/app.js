@@ -128,10 +128,10 @@
   var sb = null, session = null, me = null;
   var phase = 'loading';          // loading | setup | fatal | ready
   var fatalMsg = '';
-  var data = { members: [], services: [], requests: [], favs: [], locked: [], departments: [], deptMissing: false };
+  var data = { members: [], services: [], requests: [], favs: [], locked: [], departments: [], deptMissing: false, v7: true };
   var favServer = {};               // 즐겨찾기의 서버 저장 상태 (화면은 먼저 바꾸고 뒤에서 맞춥니다)
   var favChain = Promise.resolve();
-  function blankForm() { return { step: 'url', raw: '', err: '', url: '', host: '', icon: '', iconErr: '', name: '', desc: '', cat: CATS[0], groups: ['all'], users: [], editId: null }; }
+  function blankForm() { return { step: 'url', raw: '', err: '', url: '', host: '', icon: '', iconErr: '', name: '', desc: '', cat: CATS[0], groups: ['all'], users: [], editId: null, loginType: 'own', ssoAud: '' }; }
   function blankIssue() { return { email: '', name: '', dept: groups()[0], role: 'member', err: '' }; }
   function freshUi() {
     return { step: 'email', email: '', loginErr: '', loginNote: '', resendAt: 0, busy: false,
@@ -149,6 +149,10 @@
     var g = s.groups || [], a = s.allowed_emails || [];
     return !!m && m.active !== false && (m.role === 'admin' || g.indexOf('all') >= 0 || g.indexOf(m.dept) >= 0 || a.indexOf(m.email) >= 0);
   }
+  var LOGIN_LABEL = { sso: '자동 로그인', none: '로그인 필요 없음' };
+  function loginType(s) { return s && (s.login_type === 'sso' || s.login_type === 'none') ? s.login_type : 'own'; }
+  function guessAud(host) { var h = String(host || '').toLowerCase().split('.')[0].replace(/[^a-z0-9_-]/g, ''); return h.slice(0, 30); }
+  function loginTag(s) { var t = loginType(s); return LOGIN_LABEL[t] ? '<span class="tag' + (t === 'sso' ? ' tag-sso' : '') + '">' + LOGIN_LABEL[t] + '</span>' : ''; }
   function isManager(m) { return !!m && (m.role === 'admin' || m.role === 'maker'); }
   function groupText(g, allowed) { g = g || []; var t = g.indexOf('all') >= 0 ? '전체 직원' : g.join(', '); return t || ((allowed && allowed.length) ? '개별 허용만' : '지정 안 됨'); }
   function myRows() { return me.role === 'admin' ? data.services : data.services.filter(function (s) { return s.owner_email === me.email; }); }
@@ -300,8 +304,11 @@
         '<div class="card-t"><h3>' + esc(s.name) + '</h3><div class="mono">' + esc(hostOf(s.url)) + '</div></div>' +
         '<button class="star" type="button" data-act="fav" data-id="' + esc(s.id) + '" aria-pressed="' + fav + '" aria-label="' + esc(s.name) + (fav ? ' 즐겨찾기 해제' : ' 즐겨찾기에 추가') + '">' + I.star + '</button></div>' +
         (s.description ? '<p class="desc">' + esc(s.description) + '</p>' : '') +
-        '<div class="card-foot"><span>' + esc(s.category) + ' · 담당 ' + esc(ownerName(s.owner_email)) + '</span>' +
-        '<a class="btn btn-dark btn-sm" href="' + esc(s.url) + '" target="_blank" rel="noopener noreferrer">열기' + I.ext + '<span class="sr"> (새 창)</span></a></div></article>';
+        '<div class="card-foot"><span class="meta">' + esc(s.category) + ' · 담당 ' + esc(ownerName(s.owner_email)) + loginTag(s) + '</span>' +
+        (loginType(s) === 'sso'
+          ? '<button class="btn btn-dark btn-sm" type="button" data-act="openSso" data-id="' + esc(s.id) + '">열기' + I.ext + '<span class="sr"> (새 창, 자동 로그인)</span></button>'
+          : '<a class="btn btn-dark btn-sm" href="' + esc(s.url) + '" target="_blank" rel="noopener noreferrer">열기' + I.ext + '<span class="sr"> (새 창)</span></a>') +
+        '</div></article>';
     }).join('');
   }
   function renderCards() { var el = document.getElementById('cards'); if (me && el) el.innerHTML = cardsHtml(); }
@@ -333,7 +340,7 @@
     var conf = ui.pendingDel === s.id, id = esc(s.id);
     var viewers = data.members.filter(function (m) { return m.active && canView(m, s); }).length;
     var allowed = s.allowed_emails || [];
-    return '<tr class="' + (s.is_public ? '' : 'off') + '"><td><div class="svc-cell">' + iconHtml(s.name, s.icon, true) + '<div><b>' + esc(s.name) + '</b><a class="mono" href="' + esc(s.url) + '" target="_blank" rel="noopener noreferrer">' + esc(hostOf(s.url)) + '</a></div></div></td>' +
+    return '<tr class="' + (s.is_public ? '' : 'off') + '"><td><div class="svc-cell">' + iconHtml(s.name, s.icon, true) + '<div><b>' + esc(s.name) + loginTag(s) + '</b><a class="mono" href="' + esc(s.url) + '" target="_blank" rel="noopener noreferrer">' + esc(hostOf(s.url)) + '</a></div></div></td>' +
       '<td><div>' + esc(groupText(s.groups, allowed)) + '</div><div class="sub2">직원 ' + viewers + '명' + (allowed.length ? ', 개별 허용 ' + allowed.length + '명' : '') + '</div></td>' +
       '<td class="nowrap">' + esc(ownerName(s.owner_email)) + '</td>' +
       '<td><button class="switch" type="button" role="switch" aria-checked="' + !!s.is_public + '" aria-label="' + esc(s.name) + ' 포털에 공개" data-act="togglePublic" data-id="' + id + '"' + dis() + '><span></span></button></td>' +
@@ -383,6 +390,18 @@
           return '<button type="button" class="chip" data-act="formUserRm" data-v="' + esc(em) + '" aria-label="' + esc(ownerName(em)) + ' 개별 허용 해제">' + esc(ownerName(em)) + '<span class="chip-x" aria-hidden="true">×</span></button>';
         }).join('') + '</div>' : '') +
         '<p class="hint" style="margin-top:8px;color:var(--body)">' + vText + '</p></fieldset>' +
+      (data.v7
+        ? '<fieldset><legend>로그인 방식</legend><div class="chips">' +
+            chip('formLogin', 'own', '서비스에서 따로 로그인', f.loginType === 'own') +
+            chip('formLogin', 'sso', '포털 계정으로 자동 로그인 (SSO)', f.loginType === 'sso') +
+            chip('formLogin', 'none', '로그인 필요 없음', f.loginType === 'none') + '</div>' +
+            (f.loginType === 'sso'
+              ? '<div class="field" style="margin-top:12px"><label for="rg-aud">SSO 대상 이름</label>' +
+                '<input class="in mono-in" id="rg-aud" data-model="form.ssoAud" value="' + esc(f.ssoAud) + '" maxlength="30" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="예: eos">' +
+                '<span class="hint">영문 소문자와 숫자로 씁니다. Supabase 서버 함수의 비밀 키 SSO_SECRET_(대상 이름 대문자)와, 서비스 쪽 SSO 설정이 함께 있어야 열립니다.</span></div>'
+              : '<p class="hint" style="margin-top:8px">' + (f.loginType === 'none' ? '로그인 없이 바로 열리는 페이지입니다. 카드에 “로그인 필요 없음”이 표시됩니다.' : '열면 그 서비스의 로그인 화면이 나옵니다.') + '</p>') +
+          '</fieldset>'
+        : '<p class="hint">자동 로그인(SSO)을 설정하려면 Supabase SQL Editor에서 <code>supabase/upgrade-v7.sql</code>을 한 번 실행하세요.</p>') +
       (f.err ? '<p class="err" role="alert">' + esc(f.err) + '</p>' : '') +
       '<div class="row-wrap"><button class="btn btn-primary" type="submit"' + dis() + '>' + (ui.busy ? '저장 중…' : (editing ? '저장' : '등록하기')) + '</button><button class="btn btn-outline" type="button" data-act="formReset">취소</button></div>' +
       '</form></section>';
@@ -463,9 +482,23 @@
   }
 
   /* ---------- Supabase 연동 ---------- */
+  function fnError(err) {
+    var res = err && err.context;
+    if (res && typeof res.json === 'function') {
+      var status = res.status;
+      return res.json().then(function (j) {
+        if (status === 404 && !(j && j.error)) return '자동 로그인 서버 함수(sso-ticket)가 아직 배포되지 않았습니다. 포털 관리자에게 알려 주세요.';
+        return (j && (j.error || j.message)) || ('자동 로그인으로 열지 못했습니다. (' + status + ')');
+      }).catch(function () { return status === 404 ? '자동 로그인 서버 함수(sso-ticket)가 아직 배포되지 않았습니다.' : '자동 로그인으로 열지 못했습니다. (' + status + ')'; });
+    }
+    var m = String((err && err.message) || err || '');
+    if (/Failed to send|fetch/i.test(m)) m = '자동 로그인 서버 함수(sso-ticket)에 연결하지 못했습니다. 배포 상태를 확인해 주세요.';
+    return Promise.resolve(m || '자동 로그인으로 열지 못했습니다.');
+  }
   function errMsg(e) {
     var m = String((e && (e.message || e.error_description || e.msg)) || e || '');
     if (e && e.code === 'P0001') return m;   // DB 함수가 직접 알려 주는 안내 문구
+    if (/login_type|sso_audience/.test(m) && /column|schema cache/i.test(m)) return 'DB 업그레이드가 필요합니다. Supabase SQL Editor에서 supabase/upgrade-v7.sql을 실행해 주세요.';
     if (/Failed to fetch|NetworkError|network/i.test(m)) return '서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 해 주세요.';
     if (/관리자가 최소 한 명/.test(m)) return '관리자가 최소 한 명은 있어야 합니다.';
     if (/duplicate key|already exists|23505/i.test(m + (e && e.code))) {
@@ -499,6 +532,8 @@
       data.favs = (rs[3].data || []).map(function (x) { return x.service_id; });
       favServer = {}; data.favs.forEach(function (id) { favServer[id] = true; });
       data.locked = rs[4].data || [];
+      // upgrade-v7.sql(로그인 방식 열)을 실행했는지: 서비스가 하나라도 보이면 그 행에 열이 있는지로 판단
+      data.v7 = !data.services.length || Object.prototype.hasOwnProperty.call(data.services[0], 'login_type');
       var mrow = memberBy(me.email);
       if (!mrow || !mrow.active) throw { message: 'not-member' };
       me = mrow;
@@ -609,6 +644,29 @@
       else { gs = gs.filter(function (x) { return x !== 'all'; }); gs = gs.indexOf(v) >= 0 ? gs.filter(function (x) { return x !== v; }) : gs.concat([v]); }
       ui.form.groups = gs; ui.form.err = ''; render();
     },
+    formLogin: function (el) {
+      ui.form.loginType = el.dataset.v;
+      if (ui.form.loginType === 'sso' && !ui.form.ssoAud) ui.form.ssoAud = guessAud(ui.form.host);
+      ui.form.err = ''; render();
+    },
+    openSso: function (el) {
+      var s = svcById(el.dataset.id); if (!s) return;
+      // 팝업 차단을 피하려고 누르는 순간 빈 창을 먼저 열고, 티켓을 받으면 그 창을 서비스로 보냅니다.
+      var w = null;
+      try { w = window.open('', '_blank'); } catch (e) { w = null; }
+      if (w) { try { w.document.title = s.name; w.document.body.innerHTML = '<p style="font:15px sans-serif;padding:24px;color:#5b616b">' + esc(s.name) + ' 여는 중…</p>'; } catch (e) {} }
+      el.disabled = true;
+      sb.functions.invoke('sso-ticket', { body: { service_id: s.id } }).then(function (res) {
+        if (res.error) return fnError(res.error).then(function (m) { throw new Error(m); });
+        var url = res.data && res.data.url;
+        if (!url || !/^https:\/\//.test(url)) throw new Error('서비스 주소를 받지 못했습니다.');
+        if (w && !w.closed) { try { w.opener = null; } catch (e) {} w.location.replace(url); }
+        else location.href = url;
+      }).catch(function (e) {
+        if (w && !w.closed) w.close();
+        flash((e && e.message) || '자동 로그인으로 열지 못했습니다.', true); render();
+      }).then(function () { el.disabled = false; });
+    },
     formUserRm: function (el) { ui.form.users = ui.form.users.filter(function (x) { return x !== el.dataset.v; }); render(); },
     pickIcon: function (el) {
       var v = el.dataset.v, f = ui.form;
@@ -623,7 +681,7 @@
     },
     edit: function (el) {
       var s = svcById(el.dataset.id); if (!svcCanEdit(s)) return;
-      ui.form = { step: 'detail', raw: '', err: '', url: s.url, host: hostOf(s.url), icon: s.icon || '', iconErr: '', name: s.name, desc: s.description || '', cat: s.category, groups: s.groups.slice(), users: s.allowed_emails.slice(), editId: s.id };
+      ui.form = { step: 'detail', raw: '', err: '', url: s.url, host: hostOf(s.url), icon: s.icon || '', iconErr: '', name: s.name, desc: s.description || '', cat: s.category, groups: s.groups.slice(), users: s.allowed_emails.slice(), editId: s.id, loginType: loginType(s), ssoAud: s.sso_audience || guessAud(hostOf(s.url)) };
       ui.flash = null; ui.pendingDel = null; render(); focusId('rg-name');
     },
     delAsk: function (el) { ui.pendingDel = el.dataset.id; ui.flash = null; render(); },
@@ -740,7 +798,7 @@
       if (r.err) { f.err = r.err; render(); focusId('rg-url'); return; }
       var dup = data.services.filter(function (s) { return norm(s.url) === norm(r.url); })[0];
       if (dup) { f.err = '이미 등록된 주소입니다: ' + dup.name; render(); focusId('rg-url'); return; }
-      ui.form = { step: 'detail', raw: f.raw, err: '', url: r.url, host: r.host, icon: r.icon, iconErr: '', name: r.name, desc: '', cat: r.cat, groups: ['all'], users: [], editId: null };
+      ui.form = { step: 'detail', raw: f.raw, err: '', url: r.url, host: r.host, icon: r.icon, iconErr: '', name: r.name, desc: '', cat: r.cat, groups: ['all'], users: [], editId: null, loginType: 'own', ssoAud: guessAud(r.host) };
       ui.flash = null; render(); focusId('rg-name');
     },
     save: function () {
@@ -749,6 +807,11 @@
       if (!f.groups.length && !f.users.length) { f.err = '접근 권한을 하나 이상 고르세요.'; render(); return; }
       f.err = '';
       var row = { name: name, description: f.desc.trim(), icon: okIcon(f.icon), category: f.cat, groups: f.groups.slice(), allowed_emails: f.users.slice() };
+      if (data.v7) {
+        var aud = String(f.ssoAud || '').trim().toLowerCase();
+        if (f.loginType === 'sso' && !/^[a-z0-9_-]{1,30}$/.test(aud)) { f.err = 'SSO 대상 이름은 영문 소문자, 숫자, -, _ 로 1~30자입니다. 예: eos'; render(); focusId('rg-aud'); return; }
+        row.login_type = f.loginType; row.sso_audience = f.loginType === 'sso' ? aud : '';
+      }
       if (f.editId) {
         var id = f.editId;
         run(function () { return sb.from('services').update(row).eq('id', id); }, '‘' + name + '’ 정보를 저장했습니다.', function () { ui.form = blankForm(); });
