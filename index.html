@@ -31,7 +31,9 @@
 <body>
 <noscript><p style="padding:40px 20px;text-align:center;font:15px sans-serif">자바스크립트가 꺼져 있어 포털을 열 수 없습니다. 브라우저 설정에서 자바스크립트를 켜 주세요.</p></noscript>
 <div id="app"><p style="padding:40px 20px;text-align:center;font:15px sans-serif;color:#5b616b">포털을 불러오는 중입니다. 이 문구가 계속 보이면 자바스크립트가 막혀 있는지 확인해 주세요.</p></div>
-<!-- 서비스, 계정, 부서 설정은 config.js 에서 바꿉니다. -->
+<!-- 로그인·DB 연결 (Supabase). 버전을 고정하고 무결성 값으로 위변조를 막습니다. -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
+<!-- Supabase 연결 정보와 부서·분류 설정은 config.js 에서 바꿉니다. -->
 <script src="config.js"></script>
 <script src="js/app.js"></script>
 </body>

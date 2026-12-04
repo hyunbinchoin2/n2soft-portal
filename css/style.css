@@ -191,3 +191,13 @@ tr.off .svc-cell b{color:var(--mute)}
 .steps code{font-family:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace;font-size:13px;background:#fff;padding:1px 5px;border-radius:4px}
 @media(max-width:600px){.two{grid-template-columns:minmax(0,1fr)}.panel,.block{padding:20px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* v5: 메일 인증 로그인 */
+.btn[disabled]{opacity:.55;cursor:default}
+.otp{font-family:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace;font-size:22px;letter-spacing:.3em;text-align:center;height:54px}
+.addr{font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+.row-between{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;margin:-4px -8px 0}
+.flash.bad{background:#fdf1f0;color:var(--err)}
+.flash.bad svg{color:var(--err)}
+tr.off td b,tr.off .mono{color:var(--mute)}
+.login-card .steps{margin:0}
