@@ -281,7 +281,7 @@ SUPABASE_KEY: 'sb_publishable_...',
    - 대시보드: **Edge Functions → Deploy a new function → Via Editor**. 함수 이름을 `sso-ticket`으로 하고, `supabase/functions/sso-ticket/index.ts` 내용을 통째로 붙여 넣은 뒤 **Deploy**.
    - CLI: 저장소 폴더에서 `supabase functions deploy sso-ticket --project-ref <프로젝트 ID>`
    - 배포 후 [열기]에서 `Invalid JWT` 오류가 나면, 함수 **Details**에서 **Verify JWT(Enforce JWT Verification)**를 끄고 저장하세요. 함수가 직접 포털 로그인을 확인하므로 꺼도 안전합니다.
-4. **EOS에 같은 비밀 값 넣기.** Render → EOS 서비스 → **Environment**에 `PORTAL_SSO_SECRET` = 1번 값을 넣고 저장합니다. 그리고 EOS 저장소에 연동 코드가 들어간 파일을 올려 배포합니다(EOS README의 '통합 포털 자동 로그인(SSO)' 참고). EOS DB 테이블은 시작할 때 자동으로 만들어집니다.
+4. **EOS에 같은 비밀 값 넣기.** Render → EOS 서비스 → **Environment**에 `PORTAL_SSO_SECRET` = 1번 값을 넣고 저장합니다. 그리고 EOS 저장소에 연동 코드가 들어간 파일을 올려 배포합니다(EOS README의 'N2 패스(통합 포털 자동 로그인)' 참고). EOS DB 테이블은 시작할 때 자동으로 만들어집니다.
 5. **포털에서 켜기.** **관리 콘솔 → 서비스**에서 EOS를 편집해, 로그인 방식을 **포털 계정으로 자동 로그인 (N2 패스)**, SSO 대상 이름을 `eos`로 저장합니다.
 6. **확인.** EOS 카드가 'N2 패스' 묶음으로 옮겨지고 꼬리표가 붙습니다. [열기]를 누르면 EOS가 메일 인증 없이 OTP 단계로 열리면 됩니다.
 
@@ -291,6 +291,15 @@ SUPABASE_KEY: 'sb_publishable_...',
 
 - 대상 이름을 정합니다(예: `crm`). Supabase Secrets에 `SSO_SECRET_CRM`을 새로 넣습니다. 서비스마다 비밀 값을 따로 쓰므로, 한 서비스의 값이 새어도 다른 서비스로는 들어갈 수 없습니다.
 - 그 서비스에 티켓 확인 코드를 넣습니다. 티켓은 HS256 JWT이고 내용은 `iss=n2soft-portal`, `aud=대상 이름`, `sub`·`email`, `name`, `dept`, `role`, `exp`(2분), `jti`(1회용 번호)입니다. EOS의 `backend/app/routers/sso.py`를 본보기로 쓰면 됩니다.
+
+**Firebase로 만든 서비스를 연동할 때 (예: 영업관리)**
+
+서버 없이 Firebase로 만든 서비스는 비밀 값을 확인할 서버가 없으므로, 포털이 Firebase 커스텀 토큰을 대신 만들어 줍니다.
+
+- Supabase Secrets에 `SSO_SECRET_대상이름` 대신 `SSO_FIREBASE_대상이름`을 넣습니다. 값은 Firebase **프로젝트 설정 → 서비스 계정 → 새 비공개 키 생성**으로 받은 JSON 전체입니다. 예: `SSO_FIREBASE_SALES`
+- 같은 대상 이름에 둘 다 있으면 `SSO_FIREBASE_`가 먼저 쓰입니다.
+- 토큰에는 포털 메일이 `n2pass_email`로 들어갑니다. 서비스 화면은 `signInWithCustomToken`으로 로그인하고, Firebase DB 규칙이 이 메일로 권한을 확인합니다.
+- 영업관리의 설정 순서는 영업관리 저장소의 README에 있습니다.
 
 **나중에 표준 SSO 서버로 바꿀 때**
 
@@ -356,8 +365,9 @@ SUPABASE_KEY: 'sb_publishable_...',
 | 관리 콘솔에 로그인 방식이 안 보이고 "upgrade-v7.sql" 안내가 나온다 | SQL Editor에서 `supabase/upgrade-v7.sql`을 실행했는지 |
 | [열기]에서 "서버 함수(sso-ticket)가 아직 배포되지 않았습니다" | Edge Functions에 `sso-ticket`이라는 이름으로 배포됐는지 |
 | [열기]에서 "Invalid JWT" | 함수 Details의 Verify JWT를 껐는지 (설정 순서 3번) |
+| [열기]에서 "Firebase 서비스 계정 키(SSO_FIREBASE_…)를 읽지 못했습니다" | Supabase Secrets에 서비스 계정 JSON 전체가 들어갔는지 |
 | [열기]에서 "SSO 비밀 키(SSO_SECRET_EOS)가 설정되지 않았습니다" | Supabase Secrets에 `SSO_SECRET_EOS`가 있는지, 32자 이상인지 |
-| EOS에서 "로그인 정보가 올바르지 않거나 만료되었습니다" | Render의 `PORTAL_SSO_SECRET`과 Supabase의 `SSO_SECRET_EOS`가 같은 값인지, 서버 시계가 맞는지 |
+| EOS에서 "N2 패스 로그인 정보가 올바르지 않거나 만료되었습니다" | Render의 `PORTAL_SSO_SECRET`과 Supabase의 `SSO_SECRET_EOS`가 같은 값인지, 서버 시계가 맞는지 |
 | EOS에서 "이 메일로 만든 계정이 없습니다" | EOS 관리 → 사용자에 포털과 같은 메일로 계정이 있는지 |
 | 고친 내용이 안 보인다 | 저장소 Actions에서 Pages 배포가 끝났는지, Ctrl + Shift + R로 강력 새로고침 |
 

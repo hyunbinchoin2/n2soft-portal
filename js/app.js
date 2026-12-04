@@ -415,7 +415,7 @@
             (f.loginType === 'sso'
               ? '<div class="field" style="margin-top:12px"><label for="rg-aud">SSO 대상 이름</label>' +
                 '<input class="in mono-in" id="rg-aud" data-model="form.ssoAud" value="' + esc(f.ssoAud) + '" maxlength="30" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="예: eos">' +
-                '<span class="hint">영문 소문자와 숫자로 씁니다. Supabase 서버 함수의 비밀 키 SSO_SECRET_(대상 이름 대문자)와, 서비스 쪽 SSO 설정이 함께 있어야 열립니다.</span></div>'
+                '<span class="hint">영문 소문자와 숫자로 씁니다. Supabase 서버 함수의 비밀 값(서버가 있는 서비스는 SSO_SECRET_대상이름, Firebase 서비스는 SSO_FIREBASE_대상이름, 대문자)과 서비스 쪽 연동 코드가 함께 있어야 열립니다. 예: eos, sales</span></div>'
               : '<p class="hint" style="margin-top:8px">' + (f.loginType === 'none' ? '회사 홈페이지, 뉴스처럼 로그인 없이 누구나 보는 페이지입니다. 카드에 “N2 채널”이 표시됩니다.' : '열면 그 서비스의 로그인 화면이 나옵니다.') + '</p>') +
           '</fieldset>'
         : '<p class="hint">N2 패스(자동 로그인)를 쓰려면 Supabase SQL Editor에서 <code>supabase/upgrade-v7.sql</code>을 한 번 실행하세요.</p>') +
