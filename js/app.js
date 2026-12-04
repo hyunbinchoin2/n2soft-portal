@@ -12,6 +12,7 @@
   var CATS = C.CATS || ['업무', '개발', '영업', '경영'];
   var DOMAINS = (C.EMAIL_DOMAINS || []).map(function (d) { return String(d).toLowerCase().replace(/^@/, ''); });
   var RESEND = Number(C.RESEND_SECONDS) || 60;
+  var CODE_MIN = Number(C.CODE_VALID_MINUTES) || 10;
   var $app = document.getElementById('app');
 
   var I = {
@@ -203,12 +204,15 @@
     var body;
     if (ui.step === 'code') {
       body = '<form class="login-card" data-submit="verifyCode" novalidate>' +
-        '<div><h1>인증번호 입력</h1><p class="sub"><b class="addr">' + esc(ui.email) + '</b>로 보낸 인증번호를 입력하세요.</p></div>' +
+        '<div><h1>인증번호 입력</h1><p class="sub"><b class="addr">' + esc(ui.email) + '</b>로 보낸 인증번호를 <b class="nowrap">' + CODE_MIN + '분 안에</b> 입력하세요.</p></div>' +
         '<div class="field"><label for="lg-code">인증번호</label><input class="in otp" id="lg-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" spellcheck="false"></div>' +
-        (ui.loginErr ? '<p class="err" role="alert">' + esc(ui.loginErr) + '</p>' : '<p class="hint">발급된 계정일 때만 메일이 갑니다. 몇 분 안에 오지 않으면 스팸함을 확인하고, 그래도 없으면 관리자에게 계정 발급 여부를 물어보세요.</p>') +
+        (ui.loginErr ? '<p class="err" role="alert">' + esc(ui.loginErr) + '</p>'
+          : ui.loginNote ? '<p class="hint" role="status">' + esc(ui.loginNote) + '</p>'
+          : '<p class="hint">발급된 계정일 때만 메일이 갑니다. 몇 분 안에 오지 않으면 스팸함을 확인하고, 그래도 없으면 관리자에게 계정 발급 여부를 물어보세요.</p>') +
         '<button class="btn btn-primary btn-lg" type="submit"' + dis() + '>' + (ui.busy ? '확인 중…' : '로그인') + '</button>' +
-        '<div class="row-between"><button class="btn btn-text btn-sm" type="button" id="resend" data-act="resend"' + dis() + '>인증번호 다시 받기</button>' +
-        '<button class="btn btn-text btn-sm" type="button" data-act="changeEmail">메일 주소 바꾸기</button></div></form>';
+        '<div class="row-between"><button class="btn btn-text btn-sm" type="button" data-act="changeEmail">메일 주소 바꾸기</button>' +
+        // 다시 받기는 처음 1분 동안 숨겨 두고, 1분이 지나면 저절로 나타납니다.
+        '<button class="btn btn-text btn-sm" type="button" id="resend" data-act="resend"' + (Date.now() < ui.resendAt ? ' hidden' : '') + dis() + '>인증번호 다시 받기</button></div></form>';
     } else {
       body = '<form class="login-card" data-submit="sendCode" novalidate>' +
         '<div><h1>통합 포털</h1><p class="sub">회사 메일로 받은 인증번호로 로그인합니다.</p></div>' +
@@ -224,11 +228,10 @@
   function tick() {
     var b = document.getElementById('resend');
     if (!b) return;
-    var left = Math.ceil((ui.resendAt - Date.now()) / 1000);
-    if (left > 0) { b.disabled = true; b.textContent = '다시 받기 (' + left + '초)'; }
-    else { b.disabled = ui.busy; b.textContent = '인증번호 다시 받기'; }
+    var wait = Date.now() < ui.resendAt;
+    if (b.hidden !== wait) b.hidden = wait;
   }
-  setInterval(tick, 1000);
+  setInterval(tick, 250);
 
   /* ---------- 화면: 공통 틀 ---------- */
   function shell(r, body) {
@@ -538,10 +541,10 @@
   var ACT = {
     reload: function () { location.reload(); },
     logout: function () { ui.busy = true; render(); signOutWith(''); },
-    changeEmail: function () { ui.step = 'email'; ui.loginErr = ''; render(); focusId('lg-email'); },
+    changeEmail: function () { ui.step = 'email'; ui.loginErr = ''; ui.loginNote = ''; render(); focusId('lg-email'); },
     resend: function () {
       if (Date.now() < ui.resendAt || ui.busy) return;
-      sendOtp(ui.email, '인증번호를 다시 보냈습니다.');
+      sendOtp(ui.email, '새 인증번호를 보냈습니다. 방금 받은 번호를 ' + CODE_MIN + '분 안에 입력하세요.');
     },
     cat: function (el) { ui.cat = el.dataset.v; render(); },
     fav: function (el) {

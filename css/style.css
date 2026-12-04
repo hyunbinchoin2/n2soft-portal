@@ -201,3 +201,5 @@ tr.off .svc-cell b{color:var(--mute)}
 .flash.bad svg{color:var(--err)}
 tr.off td b,tr.off .mono{color:var(--mute)}
 .login-card .steps{margin:0}
+[hidden]{display:none!important}
+.sub b{color:var(--ink);font-weight:600}
