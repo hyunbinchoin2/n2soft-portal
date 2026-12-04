@@ -149,7 +149,7 @@
     var g = s.groups || [], a = s.allowed_emails || [];
     return !!m && m.active !== false && (m.role === 'admin' || g.indexOf('all') >= 0 || g.indexOf(m.dept) >= 0 || a.indexOf(m.email) >= 0);
   }
-  var LOGIN_LABEL = { sso: '자동 로그인', none: '로그인 필요 없음' };
+  var LOGIN_LABEL = { sso: 'N2 패스', none: 'N2 채널' };
   function loginType(s) { return s && (s.login_type === 'sso' || s.login_type === 'none') ? s.login_type : 'own'; }
   function guessAud(host) { var h = String(host || '').toLowerCase().split('.')[0].replace(/[^a-z0-9_-]/g, ''); return h.slice(0, 30); }
   function loginTag(s) { var t = loginType(s); return LOGIN_LABEL[t] ? '<span class="tag' + (t === 'sso' ? ' tag-sso' : '') + '">' + LOGIN_LABEL[t] + '</span>' : ''; }
@@ -293,9 +293,9 @@
   }
   // 로그인 방식별 묶음. 이 순서대로 보여 줍니다.
   var LOGIN_GROUPS = [
-    { type: 'sso', title: '자동 로그인', hint: '포털 계정으로 바로 들어갑니다.' },
-    { type: 'own', title: '서비스별 로그인', hint: '서비스마다 따로 로그인합니다.' },
-    { type: 'none', title: '로그인 필요 없음', hint: '로그인 없이 볼 수 있는 페이지입니다.' }
+    { type: 'sso', title: 'N2 패스', hint: '포털 계정 하나로 이어지는 서비스입니다.' },
+    { type: 'own', title: '개별 계정', hint: '각 서비스의 계정으로 이용합니다.' },
+    { type: 'none', title: 'N2 채널', hint: '홈페이지, 뉴스처럼 누구나 볼 수 있는 회사 채널입니다.' }
   ];
   function loginKinds(list) { var seen = {}; list.forEach(function (s) { seen[loginType(s)] = 1; }); return Object.keys(seen).length; }
   function cardsHtml() {
@@ -324,7 +324,7 @@
       (s.description ? '<p class="desc">' + esc(s.description) + '</p>' : '') +
       '<div class="card-foot"><span class="meta">' + esc(s.category) + ' · 담당 ' + esc(ownerName(s.owner_email)) + loginTag(s) + '</span>' +
       (loginType(s) === 'sso'
-        ? '<button class="btn btn-dark btn-sm" type="button" data-act="openSso" data-id="' + esc(s.id) + '">열기' + I.ext + '<span class="sr"> (새 창, 자동 로그인)</span></button>'
+        ? '<button class="btn btn-dark btn-sm" type="button" data-act="openSso" data-id="' + esc(s.id) + '">열기' + I.ext + '<span class="sr"> (새 창, N2 패스로 로그인)</span></button>'
         : '<a class="btn btn-dark btn-sm" href="' + esc(s.url) + '" target="_blank" rel="noopener noreferrer">열기' + I.ext + '<span class="sr"> (새 창)</span></a>') +
       '</div></article>';
   }
@@ -409,16 +409,16 @@
         '<p class="hint" style="margin-top:8px;color:var(--body)">' + vText + '</p></fieldset>' +
       (data.v7
         ? '<fieldset><legend>로그인 방식</legend><div class="chips">' +
-            chip('formLogin', 'own', '서비스에서 따로 로그인', f.loginType === 'own') +
-            chip('formLogin', 'sso', '포털 계정으로 자동 로그인 (SSO)', f.loginType === 'sso') +
-            chip('formLogin', 'none', '로그인 필요 없음', f.loginType === 'none') + '</div>' +
+            chip('formLogin', 'own', '서비스에서 따로 로그인 (개별 계정)', f.loginType === 'own') +
+            chip('formLogin', 'sso', '포털 계정으로 자동 로그인 (N2 패스)', f.loginType === 'sso') +
+            chip('formLogin', 'none', '누구나 보는 공개 페이지 (N2 채널)', f.loginType === 'none') + '</div>' +
             (f.loginType === 'sso'
               ? '<div class="field" style="margin-top:12px"><label for="rg-aud">SSO 대상 이름</label>' +
                 '<input class="in mono-in" id="rg-aud" data-model="form.ssoAud" value="' + esc(f.ssoAud) + '" maxlength="30" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="예: eos">' +
                 '<span class="hint">영문 소문자와 숫자로 씁니다. Supabase 서버 함수의 비밀 키 SSO_SECRET_(대상 이름 대문자)와, 서비스 쪽 SSO 설정이 함께 있어야 열립니다.</span></div>'
-              : '<p class="hint" style="margin-top:8px">' + (f.loginType === 'none' ? '로그인 없이 바로 열리는 페이지입니다. 카드에 “로그인 필요 없음”이 표시됩니다.' : '열면 그 서비스의 로그인 화면이 나옵니다.') + '</p>') +
+              : '<p class="hint" style="margin-top:8px">' + (f.loginType === 'none' ? '회사 홈페이지, 뉴스처럼 로그인 없이 누구나 보는 페이지입니다. 카드에 “N2 채널”이 표시됩니다.' : '열면 그 서비스의 로그인 화면이 나옵니다.') + '</p>') +
           '</fieldset>'
-        : '<p class="hint">자동 로그인(SSO)을 설정하려면 Supabase SQL Editor에서 <code>supabase/upgrade-v7.sql</code>을 한 번 실행하세요.</p>') +
+        : '<p class="hint">N2 패스(자동 로그인)를 쓰려면 Supabase SQL Editor에서 <code>supabase/upgrade-v7.sql</code>을 한 번 실행하세요.</p>') +
       (f.err ? '<p class="err" role="alert">' + esc(f.err) + '</p>' : '') +
       '<div class="row-wrap"><button class="btn btn-primary" type="submit"' + dis() + '>' + (ui.busy ? '저장 중…' : (editing ? '저장' : '등록하기')) + '</button><button class="btn btn-outline" type="button" data-act="formReset">취소</button></div>' +
       '</form></section>';
@@ -504,13 +504,13 @@
     if (res && typeof res.json === 'function') {
       var status = res.status;
       return res.json().then(function (j) {
-        if (status === 404 && !(j && j.error)) return '자동 로그인 서버 함수(sso-ticket)가 아직 배포되지 않았습니다. 포털 관리자에게 알려 주세요.';
-        return (j && (j.error || j.message)) || ('자동 로그인으로 열지 못했습니다. (' + status + ')');
-      }).catch(function () { return status === 404 ? '자동 로그인 서버 함수(sso-ticket)가 아직 배포되지 않았습니다.' : '자동 로그인으로 열지 못했습니다. (' + status + ')'; });
+        if (status === 404 && !(j && j.error)) return 'N2 패스 서버 함수(sso-ticket)가 아직 배포되지 않았습니다. 포털 관리자에게 알려 주세요.';
+        return (j && (j.error || j.message)) || ('N2 패스로 열지 못했습니다. (' + status + ')');
+      }).catch(function () { return status === 404 ? 'N2 패스 서버 함수(sso-ticket)가 아직 배포되지 않았습니다.' : 'N2 패스로 열지 못했습니다. (' + status + ')'; });
     }
     var m = String((err && err.message) || err || '');
-    if (/Failed to send|fetch/i.test(m)) m = '자동 로그인 서버 함수(sso-ticket)에 연결하지 못했습니다. 배포 상태를 확인해 주세요.';
-    return Promise.resolve(m || '자동 로그인으로 열지 못했습니다.');
+    if (/Failed to send|fetch/i.test(m)) m = 'N2 패스 서버 함수(sso-ticket)에 연결하지 못했습니다. 배포 상태를 확인해 주세요.';
+    return Promise.resolve(m || 'N2 패스로 열지 못했습니다.');
   }
   function errMsg(e) {
     var m = String((e && (e.message || e.error_description || e.msg)) || e || '');
@@ -681,7 +681,7 @@
         else location.href = url;
       }).catch(function (e) {
         if (w && !w.closed) w.close();
-        flash((e && e.message) || '자동 로그인으로 열지 못했습니다.', true); render();
+        flash((e && e.message) || 'N2 패스로 열지 못했습니다.', true); render();
       }).then(function () { el.disabled = false; });
     },
     formUserRm: function (el) { ui.form.users = ui.form.users.filter(function (x) { return x !== el.dataset.v; }); render(); },
