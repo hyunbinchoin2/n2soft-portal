@@ -35,6 +35,7 @@
 | `assets/n2soft-logo.png` | 회사 로고 |
 | `assets/favicon.ico` 외 아이콘 | 브라우저 탭·홈 화면 아이콘 |
 | `assets/og-image.png` | 링크 공유 미리보기 이미지 (1200×630) |
+| `assets/fonts/` | 글꼴 Pretendard 4가지 굵기(400·500·600·700)와 라이선스(SIL OFL). 자주 쓰는 한글 2,780자만 담은 부분 글꼴이라, 그 밖의 드문 글자는 시스템 글꼴로 보입니다 |
 | `assets/icons/` | 서비스 아이콘 이미지를 넣는 폴더 (선택) |
 | `.nojekyll` | GitHub Pages가 파일을 그대로 내보내게 하는 빈 파일 |
 
