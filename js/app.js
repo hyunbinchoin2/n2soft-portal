@@ -1,4 +1,4 @@
-/* 엔투소프트 통합 포털 v5
+/* 엔투소프트 통합 포털 (v6)
    - 로그인: 회사 메일로 받은 인증번호 (Supabase Auth, Email OTP)
    - 계정: 관리자가 발급 (public.members)
    - 서비스·권한·권한 요청·즐겨찾기: Supabase DB, 행 단위 보안(RLS)으로 보호 */
@@ -6,9 +6,10 @@
   'use strict';
   var C = window.PORTAL_CONFIG || {};
   var LOGO = 'assets/n2soft-logo.png';
-  var VERSION = 'v5';
   var ROLE = { admin: '관리자', maker: '서비스 담당자', member: '일반 직원' };
-  var GROUPS = C.GROUPS || ['경영지원', '개발', '영업', '기획'];
+  // 부서 목록은 DB(departments)에서 불러옵니다. DB에 아직 없을 때만 config.js의 부서 목록을 씁니다.
+  var FALLBACK_GROUPS = C.GROUPS || ['경영지원', '개발', '영업', '기획'];
+  function groups() { return data.departments.length ? data.departments.map(function (d) { return d.name; }) : FALLBACK_GROUPS; }
   var CATS = C.CATS || ['업무', '개발', '영업', '경영'];
   var DOMAINS = (C.EMAIL_DOMAINS || []).map(function (d) { return String(d).toLowerCase().replace(/^@/, ''); });
   var RESEND = Number(C.RESEND_SECONDS) || 60;
@@ -127,12 +128,15 @@
   var sb = null, session = null, me = null;
   var phase = 'loading';          // loading | setup | fatal | ready
   var fatalMsg = '';
-  var data = { members: [], services: [], requests: [], favs: [], locked: [] };
+  var data = { members: [], services: [], requests: [], favs: [], locked: [], departments: [], deptMissing: false };
+  var favServer = {};               // 즐겨찾기의 서버 저장 상태 (화면은 먼저 바꾸고 뒤에서 맞춥니다)
+  var favChain = Promise.resolve();
   function blankForm() { return { step: 'url', raw: '', err: '', url: '', host: '', icon: '', iconErr: '', name: '', desc: '', cat: CATS[0], groups: ['all'], users: [], editId: null }; }
-  function blankIssue() { return { email: '', name: '', dept: GROUPS[0], role: 'member', err: '' }; }
+  function blankIssue() { return { email: '', name: '', dept: groups()[0], role: 'member', err: '' }; }
   function freshUi() {
     return { step: 'email', email: '', loginErr: '', loginNote: '', resendAt: 0, busy: false,
-      q: '', cat: '전체', flash: null, pendingDel: null, pendingUserDel: null, form: blankForm(), issue: blankIssue() };
+      q: '', cat: '전체', flash: null, pendingDel: null, pendingUserDel: null, form: blankForm(), issue: blankIssue(),
+      deptNew: '', deptErr: '', deptEdit: null, deptEditName: '', deptDel: null };
   }
   var ui = freshUi();
   function flash(msg, isErr) { ui.flash = { msg: msg, err: !!isErr }; }
@@ -159,14 +163,14 @@
   function hasMyRequest(sid) { return data.requests.some(function (q) { return q.service_id === sid && q.email === me.email; }); }
 
   /* ---------- 라우팅 ---------- */
-  var ROUTES = ['login', 'portal', 'admin', 'admin-requests', 'admin-users'];
+  var ROUTES = ['login', 'portal', 'admin', 'admin-requests', 'admin-users', 'admin-depts'];
   function route() {
     var r = (location.hash || '').replace(/^#/, '') || 'portal';
     if (ROUTES.indexOf(r) < 0) r = 'portal';
     if (!me) return 'login';
     if (r === 'login') return 'portal';
     if (r.indexOf('admin') === 0 && !isManager(me)) return 'portal';
-    if (r === 'admin-users' && me.role !== 'admin') return 'admin';
+    if ((r === 'admin-users' || r === 'admin-depts') && me.role !== 'admin') return 'admin';
     return r;
   }
   function go(r) { if (location.hash === '#' + r) render(); else location.hash = r; }
@@ -186,7 +190,7 @@
   /* ---------- 화면: 시작 전 ---------- */
   function centerBox(inner) {
     return '<div class="login"><main class="login-main"><img class="login-logo" src="' + LOGO + '" alt="N2SOFT">' + inner + '</main>' +
-      '<footer class="login-foot"><div>엔투소프트 임직원 전용 시스템입니다. 허가받지 않은 사용자의 접근을 금지합니다.</div><div>© N2SOFT · 통합 포털 ' + VERSION + '</div></footer></div>';
+      '<footer class="login-foot"><div>엔투소프트 임직원 전용 시스템입니다. 허가받지 않은 사용자의 접근을 금지합니다.</div><div>© N2SOFT</div></footer></div>';
   }
   function viewLoading() { return centerBox('<div class="login-card"><p class="sub" role="status">불러오는 중입니다…</p></div>'); }
   function viewSetup() {
@@ -243,10 +247,10 @@
         (isManager(me) ? '<a href="#admin"' + on(r.indexOf('admin') === 0) + '>관리 콘솔' + (pend ? '<span class="badge">' + pend + '</span><span class="sr">건 대기</span>' : '') + '</a>' : '') +
       '</nav>' +
       '<div class="who"><span class="avatar" aria-hidden="true">' + esc(me.name.charAt(0)) + '</span>' +
-        '<span class="who-t"><b>' + esc(me.name) + '</b><small>' + esc(me.dept) + '팀 · ' + ROLE[me.role] + '</small></span>' +
+        '<span class="who-t"><b>' + esc(me.name) + '</b><small>' + esc(me.dept) + ' · ' + ROLE[me.role] + '</small></span>' +
         '<button class="btn btn-outline btn-sm" type="button" data-act="logout">로그아웃</button></div>' +
       '</div></header><main class="wrap">' + body + '</main>' +
-      '<footer class="foot">엔투소프트 통합 포털 ' + VERSION + ' · ' + esc(me.email) + '</footer>';
+      '<footer class="foot">© N2SOFT</footer>';
   }
   function flashHtml() {
     if (!ui.flash) return '';
@@ -267,7 +271,7 @@
     if (cats.indexOf(ui.cat) < 0) ui.cat = '전체';
     var lead = (me.role === 'admin'
       ? '관리자 계정이라 공개된 서비스 ' + list.length + '개를 모두 볼 수 있습니다.'
-      : esc(me.dept) + '팀 ' + esc(me.name) + '님이 쓸 수 있는 서비스는 ' + list.length + '개입니다.') +
+      : esc(me.name) + '님(' + esc(me.dept) + ')이 쓸 수 있는 서비스는 ' + list.length + '개입니다.') +
       (list.length > 1 ? ' 별표를 누르면 맨 앞에 고정됩니다.' : '');
     var chips = cats.length > 2 ? '<div class="chips" role="group" aria-label="분류">' + cats.map(function (c) {
       var n = c === '전체' ? list.length : list.filter(function (s) { return s.category === c; }).length;
@@ -306,14 +310,14 @@
   function viewAdmin(r) {
     var isA = me.role === 'admin', rows = myRows(), reqs = relevantRequests();
     var tabs = [['admin', '서비스', rows.length], ['admin-requests', '권한 요청', reqs.length]];
-    if (isA) tabs.push(['admin-users', '계정', data.members.length]);
+    if (isA) tabs.push(['admin-users', '계정', data.members.length], ['admin-depts', '부서', groups().length]);
     var head = '<div class="head"><div><h1>' + (isA ? '관리 콘솔' : '내 서비스 관리') + '</h1><p class="lead">' +
-      (isA ? '서비스를 URL로 등록하고 부서별로 누가 볼 수 있는지 정합니다. 직원 계정 발급도 여기서 합니다.'
+      (isA ? '서비스 등록과 접근 권한, 직원 계정, 부서를 관리합니다.'
            : '직접 만든 서비스를 URL로 등록하고 볼 수 있는 부서를 정합니다. 다른 사람이 등록한 서비스는 관리자만 고칠 수 있습니다.') +
       '</p></div></div><nav class="tabs" aria-label="관리 메뉴">' + tabs.map(function (t) {
         return '<a href="#' + t[0] + '"' + (r === t[0] ? ' class="on" aria-current="page"' : '') + '>' + t[1] + ' <span class="n">' + t[2] + '</span></a>';
       }).join('') + '</nav>';
-    var body = r === 'admin' ? tabSvc(rows) : r === 'admin-requests' ? tabReq(reqs) : tabUsers();
+    var body = r === 'admin' ? tabSvc(rows) : r === 'admin-requests' ? tabReq(reqs) : r === 'admin-depts' ? tabDepts() : tabUsers();
     return head + flashHtml() + body;
   }
 
@@ -374,7 +378,7 @@
       '</fieldset>' +
       '<fieldset><legend>분류</legend><div class="chips">' + CATS.map(function (c) { return chip('formCat', c, c, f.cat === c); }).join('') + '</div></fieldset>' +
       '<fieldset><legend>접근 권한</legend><div class="chips">' + chip('formGroup', 'all', '전체 직원', f.groups.indexOf('all') >= 0) +
-        GROUPS.map(function (g) { return chip('formGroup', g, g, f.groups.indexOf(g) >= 0); }).join('') + '</div>' +
+        groups().map(function (g) { return chip('formGroup', g, g, f.groups.indexOf(g) >= 0); }).join('') + '</div>' +
         (f.users.length ? '<p class="hint" style="margin:12px 0 8px">개별로 허용한 직원 (누르면 해제)</p><div class="chips">' + f.users.map(function (em) {
           return '<button type="button" class="chip" data-act="formUserRm" data-v="' + esc(em) + '" aria-label="' + esc(ownerName(em)) + ' 개별 허용 해제">' + esc(ownerName(em)) + '<span class="chip-x" aria-hidden="true">×</span></button>';
         }).join('') + '</div>' : '') +
@@ -389,7 +393,7 @@
     return '<div class="tbl-wrap"><table class="tbl sm"><thead><tr><th scope="col">직원</th><th scope="col">요청한 서비스</th><th scope="col">요청 시각</th><th scope="col">처리</th></tr></thead><tbody>' +
       reqs.map(function (q) {
         var who = memberBy(q.email), s = svcById(q.service_id);
-        return '<tr><td><b>' + esc(who.name) + '</b><div class="sub2">' + esc(who.dept) + '팀 · ' + esc(who.email) + '</div></td><td>' + esc(s.name) + '</td><td class="nowrap">' + esc(fmtTime(q.created_at)) + '</td>' +
+        return '<tr><td><b>' + esc(who.name) + '</b><div class="sub2">' + esc(who.dept) + ' · ' + esc(who.email) + '</div></td><td>' + esc(s.name) + '</td><td class="nowrap">' + esc(fmtTime(q.created_at)) + '</td>' +
           '<td><span class="acts"><button class="btn btn-dark btn-sm" type="button" data-act="reqOk" data-id="' + esc(q.id) + '"' + dis() + '>승인</button><button class="btn btn-text btn-sm" type="button" data-act="reqNo" data-id="' + esc(q.id) + '"' + dis() + '>거절</button></span></td></tr>';
       }).join('') + '</tbody></table></div><p class="note">승인하면 그 직원에게만 개별로 열립니다. 부서 전체에 열려면 서비스 편집에서 접근 권한을 바꾸세요.</p>';
   }
@@ -398,7 +402,9 @@
     var n = ui.issue;
     var opts = function (list, cur) { return list.map(function (v) { var val = Array.isArray(v) ? v[0] : v, lab = Array.isArray(v) ? v[1] : v; return '<option value="' + esc(val) + '"' + (val === cur ? ' selected' : '') + '>' + esc(lab) + '</option>'; }).join(''); };
     var roleOpts = [['admin', ROLE.admin], ['maker', ROLE.maker], ['member', ROLE.member]];
-    var deptList = function (cur) { return GROUPS.indexOf(cur) >= 0 ? GROUPS : GROUPS.concat([cur]); };
+    var G = groups();
+    if (G.indexOf(n.dept) < 0) n.dept = G[0];
+    var deptList = function (cur) { return G.indexOf(cur) >= 0 ? G : G.concat([cur]); };
     var rows = data.members.map(function (m) {
       var self = m.email === me.email, conf = ui.pendingUserDel === m.email, em = esc(m.email);
       var access = data.services.filter(function (s) { return s.is_public && canView(m, s); }).length;
@@ -419,7 +425,7 @@
       '<form class="stack" data-submit="issue" novalidate>' +
         '<div class="field"><label for="iu-email">회사 메일</label><input class="in mono-in" id="iu-email" type="email" data-model="issue.email" value="' + esc(n.email) + '" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="' + esc(DOMAINS.length ? '이름@' + DOMAINS[0] : '') + '"></div>' +
         '<div class="field"><label for="iu-name">이름</label><input class="in" id="iu-name" data-model="issue.name" value="' + esc(n.name) + '" maxlength="30"></div>' +
-        '<div class="two"><div class="field"><label for="iu-dept">부서</label><select class="in" id="iu-dept" data-model="issue.dept" style="width:100%">' + opts(GROUPS, n.dept) + '</select></div>' +
+        '<div class="two"><div class="field"><label for="iu-dept">부서</label><select class="in" id="iu-dept" data-model="issue.dept" style="width:100%">' + opts(G, n.dept) + '</select></div>' +
         '<div class="field"><label for="iu-role">역할</label><select class="in" id="iu-role" data-model="issue.role" style="width:100%">' + opts(roleOpts, n.role) + '</select></div></div>' +
         (n.err ? '<p class="err" role="alert">' + esc(n.err) + '</p>' : '') +
         '<div class="row-wrap"><button class="btn btn-primary" type="submit"' + dis() + '>' + (ui.busy ? '발급 중…' : '발급') + '</button></div></form></section>' +
@@ -427,13 +433,44 @@
       '<div class="tbl-wrap"><table class="tbl"><thead><tr><th scope="col">직원</th><th scope="col">부서</th><th scope="col">역할</th><th scope="col">사용</th><th scope="col">볼 수 있는 서비스</th><th scope="col">관리</th></tr></thead><tbody>' + rows + '</tbody></table></div></section></div>';
   }
 
+  function tabDepts() {
+    if (data.deptMissing) {
+      return '<div class="empty">부서를 관리하려면 Supabase SQL Editor에서 <code>supabase/upgrade-v6.sql</code>을 한 번 실행해 주세요. 지금은 config.js의 부서 목록을 쓰고 있습니다.</div>';
+    }
+    var rows = data.departments.map(function (d) {
+      var name = d.name, en = esc(name);
+      var people = data.members.filter(function (m) { return m.dept === name; }).length;
+      var svcs = data.services.filter(function (s) { return (s.groups || []).indexOf(name) >= 0; }).length;
+      var editing = ui.deptEdit === name, conf = ui.deptDel === name;
+      var nameCell = editing
+        ? '<form class="row" data-submit="deptRename" data-id="' + en + '" novalidate><label class="sr" for="dp-edit">새 부서 이름</label>' +
+          '<input class="in" id="dp-edit" data-model="deptEditName" value="' + esc(ui.deptEditName) + '" maxlength="30" style="height:40px;min-width:120px">' +
+          '<button class="btn btn-dark btn-sm" type="submit"' + dis() + '>저장</button><button class="btn btn-text btn-sm" type="button" data-act="deptEditNo">취소</button></form>'
+        : '<b>' + en + '</b>';
+      var acts = editing ? '' : conf
+        ? '<span class="acts"><span class="sub2">지울까요?</span><button class="btn btn-danger btn-sm" type="button" data-act="deptDelYes" data-id="' + en + '"' + dis() + '>삭제</button><button class="btn btn-text btn-sm" type="button" data-act="deptDelNo">취소</button></span>'
+        : '<span class="acts"><button class="btn btn-text btn-sm" type="button" data-act="deptEdit" data-id="' + en + '">이름 바꾸기</button>' +
+          (people ? '<span class="sub2" style="padding:0 8px">삭제 불가</span>' : '<button class="btn btn-text btn-sm muted" type="button" data-act="deptDelAsk" data-id="' + en + '">삭제</button>') + '</span>';
+      return '<tr><td>' + nameCell + '</td><td class="nowrap">' + people + '명</td><td class="nowrap">' + svcs + '개</td><td>' + acts + '</td></tr>';
+    }).join('');
+    return '<div class="split"><section class="panel" aria-labelledby="dp-h"><div><h2 id="dp-h">부서 추가</h2><p class="hint">추가한 부서는 계정 발급과 서비스 접근 권한에서 바로 고를 수 있습니다.</p></div>' +
+      '<form class="stack-s" data-submit="deptAdd" novalidate><label class="lbl" for="dp-new">부서 이름</label>' +
+      '<div class="row"><input class="in" id="dp-new" data-model="deptNew" value="' + esc(ui.deptNew) + '" maxlength="30" placeholder="예: 디자인"><button class="btn btn-primary" type="submit"' + dis() + '>추가</button></div>' +
+      (ui.deptErr ? '<p class="err" role="alert">' + esc(ui.deptErr) + '</p>' : '') + '</form></section>' +
+      '<section class="list" aria-labelledby="dl-h"><div class="sec-head"><h2 id="dl-h">부서 목록</h2><span class="hint">이름을 바꾸면 소속 직원과 서비스 접근 권한도 함께 바뀝니다.</span></div>' +
+      '<div class="tbl-wrap"><table class="tbl sm"><thead><tr><th scope="col">부서</th><th scope="col">직원</th><th scope="col">열린 서비스</th><th scope="col">관리</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      '<p class="note">직원이 있는 부서는 지울 수 없습니다. 계정 탭에서 직원의 부서를 먼저 옮기세요. 부서를 지우면 서비스 접근 권한에서도 빠집니다.</p></section></div>';
+  }
+
   /* ---------- Supabase 연동 ---------- */
   function errMsg(e) {
     var m = String((e && (e.message || e.error_description || e.msg)) || e || '');
+    if (e && e.code === 'P0001') return m;   // DB 함수가 직접 알려 주는 안내 문구
     if (/Failed to fetch|NetworkError|network/i.test(m)) return '서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 해 주세요.';
     if (/관리자가 최소 한 명/.test(m)) return '관리자가 최소 한 명은 있어야 합니다.';
     if (/duplicate key|already exists|23505/i.test(m + (e && e.code))) {
       if (/services_url|url/i.test(m + (e && e.details))) return '이미 등록된 주소입니다.';
+      if (/departments_pkey/i.test(m + (e && e.details))) return '이미 있는 부서입니다.';
       if (/members_pkey|email/i.test(m + (e && e.details))) return '이미 발급된 메일 주소입니다.';
       return '이미 있는 항목입니다.';
     }
@@ -449,13 +486,18 @@
       sb.from('services').select('*').order('sort').order('created_at'),
       sb.from('access_requests').select('*').order('created_at'),
       sb.from('favorites').select('service_id'),
-      C.SHOW_LOCKED === false ? Promise.resolve({ data: [] }) : sb.rpc('locked_services')
+      C.SHOW_LOCKED === false ? Promise.resolve({ data: [] }) : sb.rpc('locked_services'),
+      sb.from('departments').select('*').order('sort').order('name')
     ]).then(function (rs) {
+      var dep = rs.pop();
       rs.forEach(unwrap);
+      if (dep.error && /PGRST205|42P01|departments/i.test(String(dep.error.code) + ' ' + dep.error.message)) { data.departments = []; data.deptMissing = true; }
+      else { unwrap(dep); data.departments = dep.data || []; data.deptMissing = false; }
       data.members = rs[0].data || [];
       data.services = (rs[1].data || []).map(function (s) { s.groups = s.groups || []; s.allowed_emails = s.allowed_emails || []; return s; });
       data.requests = rs[2].data || [];
       data.favs = (rs[3].data || []).map(function (x) { return x.service_id; });
+      favServer = {}; data.favs.forEach(function (id) { favServer[id] = true; });
       data.locked = rs[4].data || [];
       var mrow = memberBy(me.email);
       if (!mrow || !mrow.active) throw { message: 'not-member' };
@@ -548,11 +590,12 @@
     },
     cat: function (el) { ui.cat = el.dataset.v; render(); },
     fav: function (el) {
+      // 화면을 바로 바꾸고, 저장은 뒤에서 순서대로 합니다. 실패하면 원래대로 돌려놓습니다.
       var id = el.dataset.id, on = data.favs.indexOf(id) >= 0;
-      run(function () {
-        return on ? sb.from('favorites').delete().eq('email', me.email).eq('service_id', id)
-                  : sb.from('favorites').insert({ email: me.email, service_id: id });
-      }, null, function () { setTimeout(function () { var b = $app.querySelector('.star[data-id="' + id + '"]'); if (b) b.focus(); }, 0); });
+      data.favs = on ? data.favs.filter(function (x) { return x !== id; }) : data.favs.concat([id]);
+      renderCards();
+      var b = $app.querySelector('.star[data-id="' + id + '"]'); if (b) b.focus();
+      syncFav(id);
     },
     request: function (el) {
       var id = el.dataset.id;
@@ -605,6 +648,14 @@
       var id = el.dataset.id;
       run(function () { return sb.from('access_requests').delete().eq('id', id); }, '요청을 거절했습니다.');
     },
+    deptEdit: function (el) { ui.deptEdit = el.dataset.id; ui.deptEditName = el.dataset.id; ui.deptDel = null; ui.flash = null; render(); focusId('dp-edit'); },
+    deptEditNo: function () { ui.deptEdit = null; render(); },
+    deptDelAsk: function (el) { ui.deptDel = el.dataset.id; ui.deptEdit = null; ui.flash = null; render(); },
+    deptDelNo: function () { ui.deptDel = null; render(); },
+    deptDelYes: function (el) {
+      var name = el.dataset.id; ui.deptDel = null;
+      run(function () { return sb.rpc('delete_department', { p_name: name }); }, '‘' + name + '’ 부서를 지웠습니다.');
+    },
     memberActive: function (el) {
       var m = memberBy(el.dataset.id); if (!m || m.email === me.email) return;
       var next = !m.active;
@@ -623,6 +674,23 @@
       }, '‘' + m.name + '’님 계정을 삭제했습니다. 이 직원이 담당하던 서비스는 내 담당으로 옮겼습니다.');
     }
   };
+
+  function syncFav(id) {
+    favChain = favChain.then(function () {
+      var want = data.favs.indexOf(id) >= 0;
+      if (!!favServer[id] === want) return;
+      var req = want ? sb.from('favorites').insert({ email: me.email, service_id: id })
+                     : sb.from('favorites').delete().eq('email', me.email).eq('service_id', id);
+      return req.then(function (res) {
+        if (res.error && !/23505|duplicate key/i.test(String(res.error.code) + res.error.message)) throw res.error;
+        favServer[id] = want;
+      });
+    }).catch(function (e) {
+      data.favs = Object.keys(favServer).filter(function (k) { return favServer[k]; });
+      flash('즐겨찾기를 저장하지 못했습니다. ' + errMsg(e), true);
+      render();
+    });
+  }
 
   function sendOtp(email, okNote) {
     ui.busy = true; ui.loginErr = ''; render();
@@ -691,6 +759,23 @@
           '‘' + name + '’' + pp(name) + ' 등록했습니다. 권한이 있는 직원의 포털에 바로 나타납니다.', function () { ui.form = blankForm(); });
       }
     },
+    deptAdd: function () {
+      var name = String(ui.deptNew || '').trim();
+      if (!name) { ui.deptErr = '부서 이름을 입력하세요.'; render(); focusId('dp-new'); return; }
+      if (name.length > 30) { ui.deptErr = '부서 이름은 30자까지 쓸 수 있습니다.'; render(); focusId('dp-new'); return; }
+      if (name === 'all' || groups().indexOf(name) >= 0) { ui.deptErr = '이미 있거나 쓸 수 없는 이름입니다.'; render(); focusId('dp-new'); return; }
+      ui.deptErr = '';
+      var sort = data.departments.reduce(function (mx, d) { return Math.max(mx, d.sort || 0); }, 0) + 1;
+      run(function () { return sb.from('departments').insert({ name: name, sort: sort }); }, '‘' + name + '’ 부서를 추가했습니다.', function () { ui.deptNew = ''; });
+    },
+    deptRename: function (form) {
+      var oldName = form.dataset.id, name = String(ui.deptEditName || '').trim();
+      if (!name) { ui.flash = { msg: '부서 이름을 입력하세요.', err: true }; render(); focusId('dp-edit'); return; }
+      if (name === oldName) { ui.deptEdit = null; render(); return; }
+      if (name === 'all' || groups().indexOf(name) >= 0) { ui.flash = { msg: '이미 있거나 쓸 수 없는 이름입니다.', err: true }; render(); focusId('dp-edit'); return; }
+      run(function () { return sb.rpc('rename_department', { p_old: oldName, p_new: name }); },
+        '‘' + oldName + '’ 부서 이름을 ‘' + name + '’' + '(으)로 바꿨습니다. 소속 직원과 서비스 권한도 함께 바뀌었습니다.', function () { ui.deptEdit = null; });
+    },
     issue: function () {
       var n = ui.issue, email = n.email.trim().toLowerCase(), name = n.name.trim();
       if (!okEmail(email)) { n.err = '메일 주소를 확인해 주세요.'; render(); focusId('iu-email'); return; }
@@ -741,7 +826,7 @@
     if (el.dataset.change && CHANGE[el.dataset.change] && !ui.busy) CHANGE[el.dataset.change](el);
   });
   window.addEventListener('hashchange', function () {
-    ui.flash = null; ui.pendingDel = null; ui.pendingUserDel = null;
+    ui.flash = null; ui.pendingDel = null; ui.pendingUserDel = null; ui.deptEdit = null; ui.deptDel = null; ui.deptErr = ''; ui.deptNew = '';
     render(); window.scrollTo(0, 0);
   });
 
