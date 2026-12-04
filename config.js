@@ -8,8 +8,8 @@
 window.PORTAL_CONFIG = {
   // Supabase 프로젝트 주소와 공개 키 (Project Settings > API Keys)
   // publishable 키(또는 예전 화면의 anon public 키)를 넣으세요. service_role / secret 키는 절대 넣지 마세요.
-  SUPABASE_URL: 'https://YOUR-PROJECT.supabase.co',
-  SUPABASE_KEY: 'YOUR-PUBLISHABLE-KEY',
+  SUPABASE_URL: 'https://ucnavutksxtariqbiyun.supabase.co',
+  SUPABASE_KEY: 'sb_publishable_UlY4FKhwuKzPm2uWRAn4WQ_jz_iHyYX',
 
   // 이 도메인의 메일만 로그인과 계정 발급에 쓸 수 있습니다.
   EMAIL_DOMAINS: ['n2soft.co.kr'],
