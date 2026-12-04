@@ -217,3 +217,18 @@ tr.off td b,tr.off .mono{color:var(--mute)}
 .svc-group-sso h2::before{background:var(--brand)}
 .svc-group .grid{margin-top:16px}
 @media(max-width:600px){.svc-group .sec-head{flex-direction:column;align-items:flex-start;gap:2px}}
+/* 포털 카드: 카드 전체를 눌러 이동, 마우스를 올리면 이동 문구가 나타남 */
+.card{position:relative;cursor:pointer;transition:border-color .15s,box-shadow .15s,transform .15s}
+.card:hover{border-color:#b4bac2;box-shadow:0 8px 22px rgba(21,24,29,.08);transform:translateY(-2px)}
+.card .star{position:relative;z-index:2}
+.card-go{display:inline-flex;align-items:center;flex:none;height:34px;padding:0 11px;border:0;border-radius:8px;background:var(--ink);color:#fff;font:inherit;font-size:14px;font-weight:600;white-space:nowrap;text-decoration:none;cursor:pointer;opacity:0;transition:opacity .15s}
+.card-go::after{content:"";position:absolute;inset:0;z-index:1;border-radius:12px}
+.card-go .go-in{display:inline-flex;align-items:center;gap:6px;transform:translateX(-6px);transition:transform .2s}
+.card-sso .card-go{background:var(--brand)}
+.card:hover .card-go,.card-go:focus-visible{opacity:1}
+.card:hover .card-go .go-in,.card-go:focus-visible .go-in{transform:none}
+.card-go:focus-visible{outline:none}
+.card-go:focus-visible::after{outline:2px solid var(--ink);outline-offset:2px}
+.card-go:disabled{cursor:progress}
+@media(hover:none){.card-go{opacity:1}.card-go .go-in{transform:none}.card:hover{transform:none;box-shadow:none}}
+.card h3 .tag{margin-left:8px;vertical-align:2px}

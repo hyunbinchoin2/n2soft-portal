@@ -316,17 +316,22 @@
         '<span class="hint">' + x.g.hint + '</span></div><div class="grid">' + x.items.map(cardHtml).join('') + '</div></section>';
     }).join('');
   }
+  // 카드에 마우스를 올리면 보이는 이동 문구 (로그인 방식별)
+  var GO_LABEL = { sso: '바로 입장', own: '바로가기', none: '둘러보기' };
   function cardHtml(s) {
-    var fav = data.favs.indexOf(s.id) >= 0;
-    return '<article class="card"><div class="card-top">' + iconHtml(s.name, s.icon) +
-      '<div class="card-t"><h3>' + esc(s.name) + '</h3><div class="mono">' + esc(hostOf(s.url)) + '</div></div>' +
+    var fav = data.favs.indexOf(s.id) >= 0, t = loginType(s), label = GO_LABEL[t];
+    var inner = '<span class="go-in"><span class="go-label">' + label + '</span>' + I.ext + '</span>';
+    var aria = ' aria-label="' + esc(s.name) + ' ' + label + ' (새 창)"';
+    // 카드 전체가 눌리도록 이동 버튼이 카드를 덮습니다(.card-go::after). 별표는 그 위에 있습니다.
+    var go = t === 'sso'
+      ? '<button class="card-go" type="button" data-act="openSso" data-id="' + esc(s.id) + '"' + aria + '>' + inner + '</button>'
+      : '<a class="card-go" href="' + esc(s.url) + '" target="_blank" rel="noopener noreferrer"' + aria + '>' + inner + '</a>';
+    return '<article class="card card-' + t + '"><div class="card-top">' + iconHtml(s.name, s.icon) +
+      '<div class="card-t"><h3>' + esc(s.name) + loginTag(s) + '</h3><div class="mono">' + esc(hostOf(s.url)) + '</div></div>' +
       '<button class="star" type="button" data-act="fav" data-id="' + esc(s.id) + '" aria-pressed="' + fav + '" aria-label="' + esc(s.name) + (fav ? ' 즐겨찾기 해제' : ' 즐겨찾기에 추가') + '">' + I.star + '</button></div>' +
       (s.description ? '<p class="desc">' + esc(s.description) + '</p>' : '') +
-      '<div class="card-foot"><span class="meta">' + esc(s.category) + ' · 담당 ' + esc(ownerName(s.owner_email)) + loginTag(s) + '</span>' +
-      (loginType(s) === 'sso'
-        ? '<button class="btn btn-dark btn-sm" type="button" data-act="openSso" data-id="' + esc(s.id) + '">열기' + I.ext + '<span class="sr"> (새 창, N2 패스로 로그인)</span></button>'
-        : '<a class="btn btn-dark btn-sm" href="' + esc(s.url) + '" target="_blank" rel="noopener noreferrer">열기' + I.ext + '<span class="sr"> (새 창)</span></a>') +
-      '</div></article>';
+      '<div class="card-foot"><span class="meta">' + esc(s.category) + ' · 담당 ' + esc(ownerName(s.owner_email)) + '</span>' +
+      go + '</div></article>';
   }
   function renderCards() { var el = document.getElementById('cards'); if (me && el) el.innerHTML = cardsHtml(); }
 
