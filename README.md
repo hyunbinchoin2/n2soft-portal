@@ -161,7 +161,7 @@ Gmail은 하루에 보낼 수 있는 양이 정해져 있습니다. 일반 Gmail
 
 **⑤ 사이트 주소 등록**
 
-**Authentication → URL Configuration**의 **Site URL**에 포털 주소를 넣습니다. 예: `https://<계정>.github.io/n2soft-portal/`
+**Authentication → URL Configuration**의 **Site URL**에 포털 주소를 넣습니다. 예: `https://portal.n2soft.co.kr/` (회사 도메인 연결 전에는 `https://<계정>.github.io/n2soft-portal/`)
 
 ### 4. `config.js`에 연결 정보 넣기
 
@@ -276,7 +276,7 @@ SUPABASE_KEY: 'sb_publishable_...',
    이 값은 저장소, `config.js`, 메신저에 남기지 마세요. 아래 2곳에만 넣습니다.
 2. **Supabase에 비밀 값 넣기.** Supabase 대시보드 → **Edge Functions → Secrets**에서 추가합니다.
    - Name `SSO_SECRET_EOS`, Value: 1번 값
-   - (선택) Name `PORTAL_ORIGINS`, Value `https://hyunbinchoin2.github.io` — 포털 주소에서 온 요청만 받습니다. 회사 도메인을 연결하면 그 주소도 쉼표로 덧붙입니다.
+   - (선택) Name `PORTAL_ORIGINS`, Value `https://portal.n2soft.co.kr` — 포털 주소에서 온 요청만 받습니다. 회사 도메인을 연결하면 그 주소도 쉼표로 덧붙입니다.
 3. **서버 함수 배포.** 둘 중 하나로 합니다.
    - 대시보드: **Edge Functions → Deploy a new function → Via Editor**. 함수 이름을 `sso-ticket`으로 하고, `supabase/functions/sso-ticket/index.ts` 내용을 통째로 붙여 넣은 뒤 **Deploy**.
    - CLI: 저장소 폴더에서 `supabase functions deploy sso-ticket --project-ref <프로젝트 ID>`
@@ -309,7 +309,7 @@ SUPABASE_KEY: 'sb_publishable_...',
 
 카카오톡이나 슬랙에 포털 주소를 붙여 넣으면 로고 이미지와 설명이 미리보기로 나옵니다. 배포한 뒤 한 번만 설정하면 됩니다.
 
-1. `index.html`의 `og:url`, `og:image`, `twitter:image` 세 곳에 실제 포털 주소가 들어 있는지 확인합니다. 지금은 `https://hyunbinchoin2.github.io/n2soft-portal/`로 들어 있고, 회사 도메인을 연결하면 그 주소로 바꿉니다.
+1. `index.html`의 `og:url`, `og:image`, `twitter:image` 세 곳에 실제 포털 주소가 들어 있는지 확인합니다. 지금은 `https://portal.n2soft.co.kr/`로 들어 있습니다. 주소를 바꾸면 이 세 곳도 바꿉니다.
    - 예: `https://portal.n2soft.co.kr/`
    - 예: `https://<계정>.github.io/n2soft-portal/`
 2. 커밋하고 배포합니다.
@@ -317,14 +317,14 @@ SUPABASE_KEY: 'sb_publishable_...',
 
 미리보기 문구에는 서비스 이름이나 주소가 들어가지 않습니다.
 
-### 회사 도메인 연결 (선택)
+### 회사 도메인 연결 (portal.n2soft.co.kr)
 
-`portal.n2soft.co.kr`처럼 회사 도메인으로 열고 싶을 때 씁니다.
-
-1. 회사 DNS에 CNAME 레코드 `portal` → `<계정 또는 조직>.github.io`를 추가합니다.
-2. 저장소 **Settings → Pages → Custom domain**에 `portal.n2soft.co.kr`을 넣고 저장합니다.
-3. DNS가 확인되면 **Enforce HTTPS**를 켭니다.
-4. Supabase **URL Configuration**의 Site URL도 새 주소로 바꿉니다.
+1. **Supabase `PORTAL_ORIGINS`를 넣었다면 먼저** 새 주소를 덧붙입니다: `https://hyunbinchoin2.github.io,https://portal.n2soft.co.kr`. 빠뜨리면 N2 패스 카드가 열리지 않습니다.
+2. 회사 DNS에 CNAME 레코드 `portal` → `hyunbinchoin2.github.io`를 추가합니다(저장소 이름은 넣지 않음).
+3. 저장소 **Settings → Pages → Custom domain**에 `portal.n2soft.co.kr`을 넣고 **Save**. 저장소에 `CNAME` 파일이 생기는데 지우지 마세요.
+4. DNS 확인과 인증서 발급이 끝나면 **Enforce HTTPS**를 켭니다.
+5. Supabase **Authentication → URL Configuration**: Site URL을 `https://portal.n2soft.co.kr/`로 바꾸고, Redirect URLs에 `https://portal.n2soft.co.kr/**`를 추가합니다.
+6. 예전 주소(`https://hyunbinchoin2.github.io/n2soft-portal/`)로 들어오면 GitHub가 새 주소로 넘겨 줍니다. 로그인 상태는 주소마다 따로 저장되므로, 직원들은 새 주소에서 한 번 다시 로그인합니다.
 
 ---
 
@@ -394,7 +394,7 @@ SUPABASE_KEY: 'sb_publishable_...',
    - `js/app.js`
    - `css/style.css`
    - `assets/` 폴더의 새 파일: `favicon.ico`, `favicon-32.png`, `icon-192.png`, `icon-512.png`, `apple-touch-icon.png`, `og-image.png`
-3. Supabase **Authentication → URL Configuration**의 Site URL이 `https://hyunbinchoin2.github.io/n2soft-portal/`인지 확인합니다.
+3. Supabase **Authentication → URL Configuration**의 Site URL이 지금 포털 주소(`https://portal.n2soft.co.kr/`)인지 확인합니다.
 
 1번을 하기 전에 2번을 먼저 올려도 포털은 동작합니다. 다만 그동안 부서 탭에는 업그레이드 안내가 보이고, 부서 목록은 `config.js`의 목록을 씁니다.
 
