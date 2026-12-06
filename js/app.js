@@ -24,13 +24,11 @@
   var I = {
     search: ic(20, 2, P_SEARCH), searchLg: ic(24, 1.8, P_SEARCH),
     star: ic(20, 1.8, P_STAR), starSm: ic(16, 1.8, P_STAR),
-    lock: ic(18, 1.9, P_LOCK), lockSm: ic(13, 2, P_LOCK),
+    lock: ic(18, 1.9, P_LOCK),
     check: ic(18, 2.2, '<path d="m5 12 5 5 9-10"/>'),
     alert: ic(18, 2, '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5h.01"/>'),
     chev: ic(20, 1.8, '<path d="m9 6 6 6-6 6"/>'),
     x: ic(16, 2, P_X), xLg: ic(20, 1.8, P_X),
-    key: ic(14, 1.8, '<circle cx="8" cy="15.5" r="4"/><path d="m11 12.5 8.5-8.5M16 7l2.5 2.5M13.5 9.5 16 12"/>'),
-    globe: ic(13, 1.8, '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.6 3.5 5.4 3.5 8.5s-1.1 5.9-3.5 8.5c-2.4-2.6-3.5-5.4-3.5-8.5s1.1-5.9 3.5-8.5z"/>'),
     out: ic(18, 1.8, '<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/><path d="M10 16l-4-4 4-4M6 12h10"/>'),
     plus: ic(18, 2, '<path d="M12 5v14M5 12h14"/>')
   };
@@ -138,10 +136,10 @@
   var sb = null, session = null, me = null;
   var phase = 'loading';          // loading | setup | fatal | ready
   var fatalMsg = '';
-  var data = { members: [], services: [], requests: [], favs: [], locked: [], departments: [], deptMissing: false, v7: true, v8: true };
+  var data = { members: [], services: [], requests: [], favs: [], locked: [], departments: [], deptMissing: false, v7: true };
   var favServer = {};               // 즐겨찾기의 서버 저장 상태 (화면은 먼저 바꾸고 뒤에서 맞춥니다)
   var favChain = Promise.resolve();
-  function blankForm() { return { step: 'url', open: false, raw: '', err: '', url: '', host: '', icon: '', iconErr: '', name: '', desc: '', cat: CATS[0], groups: ['all'], users: [], editId: null, loginType: 'own', ssoAud: '', thumb: '', thumbBusy: false, thumbErr: '', thumbTried: false }; }
+  function blankForm() { return { step: 'url', open: false, raw: '', err: '', url: '', host: '', icon: '', iconErr: '', name: '', desc: '', cat: CATS[0], groups: ['all'], users: [], editId: null, loginType: 'own', ssoAud: '' }; }
   function blankIssue() { return { email: '', name: '', dept: groups()[0], role: 'member', err: '' }; }
   function freshUi() {
     return { step: 'email', email: '', loginErr: '', loginNote: '', resendAt: 0, busy: false,
@@ -286,11 +284,10 @@
   }
   function onScroll() {
     var t = $app.querySelector('.top'); if (t) t.classList.toggle('scrolled', (window.scrollY || 0) > 4);
-    if (peekId && document.querySelector('#peek.on')) showPeek(peekId);
   }
   window.addEventListener('scroll', onScroll, { passive: true });
   var resizeRaf = 0;
-  window.addEventListener('resize', function () { cancelAnimationFrame(resizeRaf); resizeRaf = requestAnimationFrame(function () { placeInd(document.getElementById('cats')); placeTabs(); placeCursor(true); hidePeek(); }); });
+  window.addEventListener('resize', function () { cancelAnimationFrame(resizeRaf); resizeRaf = requestAnimationFrame(function () { placeInd(document.getElementById('cats')); placeTabs(); placeCursor(true); }); });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { placeInd(document.getElementById('cats')); placeTabs(); placeCursor(true); });
   // 프로필 메뉴: 바깥을 누르거나 Esc를 누르면 닫힘
   function closeMenu(focusBack) {
@@ -387,7 +384,7 @@
     void p.offsetWidth; p.classList.add('tap');
   }
   function afterPortal(fresh) {
-    hot = null; peekId = null;
+    hot = null;
     bindPass();
     var p = document.getElementById('pass');
     if (p && fresh) {
@@ -405,11 +402,13 @@
   }
 
   /* ---------- 화면: 시작 전 ---------- */
+  // 로그인 화면: 가운데 한 줄로 로고, N2 패스 카드, 로그인 칸을 쌓습니다.
   function loginFrame(inner, cardMode) {
-    return '<div class="login"><div class="lg-top"><span class="brand"><img src="' + LOGO + '" alt="N2SOFT"><i aria-hidden="true"></i><span>통합 포털</span></span></div>' +
+    return '<div class="login"><div class="lg-col">' +
+      '<div class="lg-top"><span class="brand"><img src="' + LOGO + '" alt="N2SOFT"><i aria-hidden="true"></i><span>통합 포털</span></span></div>' +
+      '<div class="holder" id="holder" aria-hidden="true">' + passHtml(cardMode || 'login') + '</div>' +
       '<main class="lg-main">' + inner + '</main>' +
-      '<aside class="lg-side" aria-hidden="true"><div class="holder" id="holder">' + passHtml(cardMode || 'login') + '</div></aside>' +
-      '<footer class="lg-foot">엔투소프트 임직원 전용 시스템입니다. 허가받지 않은 사용자의 접근을 금지합니다. <span>© N2SOFT</span></footer></div>';
+      '<footer class="lg-foot">엔투소프트 임직원 전용 시스템입니다.<br>허가받지 않은 사용자의 접근을 금지합니다. © N2SOFT</footer></div></div>';
   }
   // 불러오는 중: 로그인해 둔 상태면 포털 모양의 뼈대를, 아니면 로그인 화면 모양의 뼈대를 먼저 보여 줍니다.
   function hasSavedSession() {
@@ -422,9 +421,9 @@
   function viewLoading() {
     var status = '<p class="sr" role="status">불러오는 중입니다…</p>';
     if (!hasSavedSession()) {
-      return '<div class="login" aria-hidden="true"><div class="lg-top"><span class="brand"><img src="' + LOGO + '" alt="" style="opacity:.5"></span></div>' +
-        '<main class="lg-main"><div class="lg-form"><span class="sk" style="height:40px;width:40%"></span><span class="sk" style="height:18px;width:80%"></span><span class="sk" style="height:48px"></span><span class="sk" style="height:52px"></span></div></main>' +
-        '<aside class="lg-side"><div class="holder"><span class="sk sk-pass"></span></div></aside></div>' + status;
+      return '<div class="login" aria-hidden="true"><div class="lg-col"><div class="lg-top"><span class="brand"><img src="' + LOGO + '" alt="" style="opacity:.5"></span></div>' +
+        '<div class="holder"><span class="sk sk-pass"></span></div>' +
+        '<main class="lg-main"><div class="lg-form"><span class="sk" style="height:34px;width:40%"></span><span class="sk" style="height:18px;width:80%"></span><span class="sk" style="height:48px"></span><span class="sk" style="height:52px"></span></div></main></div></div>' + status;
     }
     var row = '<div class="sk-row"><span class="sk" style="width:40px;height:40px;border-radius:11px"></span><span class="sk" style="height:16px;width:min(260px,50%)"></span></div>';
     return '<div aria-hidden="true"><header class="top"><div class="wrap top-in"><img src="' + LOGO + '" alt="" style="height:24px;opacity:.5"></div></header>' +
@@ -599,14 +598,13 @@
   }
   function renderDir(animate) {
     var el = document.getElementById('dir'); if (!me || !el) return;
-    hidePeek(); peekId = null;
     if (animate) flip(el, function () { el.innerHTML = dirHtml(); }); else el.innerHTML = dirHtml();
     if (hot && !rowEl(hot)) hot = null;
     placeCursor(true);
   }
 
-  /* ---------- 안내판: 가리키는 줄 표시, 미리 보기 ---------- */
-  var hot = null, opening = null, peekId = null, peekT = 0;
+  /* ---------- 안내판: 가리키는 줄 표시 ---------- */
+  var hot = null, opening = null;
   function rowEl(id) { return id ? $app.querySelector('#dir .row[data-id="' + cssEsc(id) + '"]') : null; }
   function firstRowId() { var r = $app.querySelector('#dir .row'); return r ? r.dataset.id : null; }
   // 마우스나 화살표 키가 가리키는 줄을 따라 회색 표시 하나가 미끄러집니다.
@@ -621,44 +619,6 @@
     cur.style.transform = 'translateY(' + r.offsetTop + 'px)'; cur.style.height = r.offsetHeight + 'px'; cur.style.opacity = 1;
     if (jump) { void cur.offsetWidth; cur.style.transition = ''; }
   }
-  function okThumb(v) {
-    v = String(v || ''); if (!v) return '';
-    if (/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+\/=]+$/.test(v) && v.length < 700000) return v;
-    try { var u = new URL(v); return u.protocol === 'https:' ? u.href : ''; } catch (e) { return ''; }
-  }
-  // 썸네일: 로그인이 필요한 사이트(N2 패스, 개별 계정)는 포털이 그린 고정 표지, N2 채널은 사이트의 공유 이미지
-  function coverHtml(s) {
-    var t = loginType(s), host = hostOf(s.url || ''), name = s.name || '서비스 이름';
-    if (t === 'none') {
-      var th = okThumb(s.thumb);
-      return '<div class="cv cv-site">' + iconHtml(name, s.icon) + '<b>' + esc(name) + '</b><small>' + esc(host) + '</small></div>' +
-        (th ? '<img class="th-img" src="' + esc(th) + '" alt="" referrerpolicy="no-referrer" onerror="this.remove()">' : '');
-    }
-    if (t === 'sso') return '<div class="cv cv-sso">' + GL + '<span class="cv-chip"></span>' + iconHtml(name, s.icon) + '<b>' + esc(name) + '</b><small>' + esc(host) + '</small><span class="cv-l">' + I.lockSm + 'N2 패스로 바로 입장</span></div>';
-    return '<div class="cv cv-own">' + iconHtml(name, s.icon) + '<b>' + esc(name) + '</b><small>' + esc(host) + '</small><span class="cv-l">' + I.key + '열린 뒤 그 서비스 계정으로 로그인</span></div>';
-  }
-  function peekOK() { return !!(window.matchMedia && matchMedia('(hover: hover) and (pointer: fine) and (min-width: 1100px)').matches); }
-  function showPeek(id) {
-    var dir = document.getElementById('dir'), r = rowEl(id), s = svcById(id);
-    if (!dir || !r || !s || !peekOK() || opening) { hidePeek(); return; }
-    var pk = document.getElementById('peek');
-    if (!pk) { dir.insertAdjacentHTML('beforeend', '<div class="peek" id="peek" aria-hidden="true"></div>'); pk = document.getElementById('peek'); }
-    if (peekId !== id) {
-      pk.innerHTML = '<div class="peek-bar">' + (loginType(s) === 'none' ? I.globe : I.lockSm) + '<span>' + esc(hostOf(s.url)) + '</span></div><div class="shot">' + coverHtml(s) + '</div>';
-      peekId = id;
-    }
-    var host = r.querySelector('.host'), h = pk.offsetHeight, top = dir.getBoundingClientRect().top;
-    var x = r.offsetLeft + host.offsetLeft - pk.offsetWidth - 28;
-    var y = Math.max(76 - top, Math.min(window.innerHeight - 24 - h - top, r.offsetTop + r.offsetHeight / 2 - h / 2));
-    var first = !pk.classList.contains('on');
-    if (first) pk.classList.add('jump');
-    pk.style.setProperty('--px', x + 'px'); pk.style.setProperty('--py', y + 'px');
-    if (first) { void pk.offsetWidth; pk.classList.remove('jump'); pk.classList.add('on'); }
-  }
-  function hidePeek() { clearTimeout(peekT); var pk = document.getElementById('peek'); if (pk) pk.classList.remove('on'); }
-  // 처음엔 잠깐 머물 때만 뜨고, 뜬 뒤에는 다른 줄로 옮기면 바로 따라갑니다.
-  function wantPeek(id) { clearTimeout(peekT); if (document.querySelector('#peek.on')) showPeek(id); else peekT = setTimeout(function () { showPeek(id); }, 420); }
-
   /* ---------- 화면: 관리 콘솔 ---------- */
   function viewAdmin(r) {
     var isA = me.role === 'admin', rows = myRows(), reqs = relevantRequests();
@@ -740,7 +700,6 @@
                 '<span class="hint">영문 소문자와 숫자로 씁니다. Supabase 서버 함수의 비밀 값(서버가 있는 서비스는 SSO_SECRET_대상이름, Firebase 서비스는 SSO_FIREBASE_대상이름, 대문자)과 서비스 쪽 연동 코드가 함께 있어야 열립니다.</span></div>' : '') +
           '</fieldset>'
         : '<p class="hint">N2 패스를 쓰려면 Supabase SQL Editor에서 <code>supabase/upgrade-v7.sql</code>을 한 번 실행하세요.</p>') +
-      thumbField(f) +
       '<fieldset class="field"><legend>아이콘</legend><div class="icon-pick">' + Object.keys(ICONS).map(function (k) {
           return '<button type="button" class="ipk" data-act="pickIcon" data-v="i:' + k + '" aria-pressed="' + (f.icon === 'i:' + k) + '" aria-label="' + ICONS[k][0] + ' 아이콘" title="' + ICONS[k][0] + '">' + svgIcon(k, 20) + '</button>';
         }).join('') + '</div>' +
@@ -759,19 +718,6 @@
     return drawerHtml(editing ? '서비스 고치기' : '서비스 등록', 'save', body,
       cancel + '<button class="btn btn-p" type="submit"' + dis() + '>' + (ui.busy ? '<span class="spin" aria-hidden="true"></span>저장 중…' : (editing ? '저장' : '등록')) + '</button>');
   }
-  function thumbField(f) {
-    var probe = { name: f.name, url: f.url, icon: f.icon, login_type: f.loginType, thumb: f.thumb };
-    var h = '<div class="field"><span class="flabel">썸네일</span><div class="thumb shot" id="thumb">' + coverHtml(probe) + '</div>';
-    if (f.loginType !== 'none') return h + '<p class="hint tnote">로그인이 필요한 사이트라 화면을 가져올 수 없어, 포털이 만든 표지를 보여 줍니다.</p></div>';
-    if (!data.v8) return h + '<p class="hint tnote">사이트 이미지를 저장하려면 Supabase SQL Editor에서 <code>supabase/upgrade-v8.sql</code>을 한 번 실행하세요. 그 전에는 표지만 보입니다.</p></div>';
-    var status = f.thumbBusy ? '<p class="hint tnote" role="status"><span class="spin" aria-hidden="true"></span>사이트의 공유 이미지를 찾는 중…</p>'
-      : f.thumbErr ? '<p class="err tnote" role="alert">' + esc(f.thumbErr) + '</p>'
-      : '<p class="hint tnote">' + (f.thumb ? (f.thumb.indexOf('data:') === 0 ? '직접 올린 이미지입니다.' : '사이트의 공유 이미지입니다.') : '사이트의 공유 이미지(링크를 보낼 때 뜨는 썸네일)를 가져와 보여 줍니다.') + '</p>';
-    return h + status + '<div class="tact"><button type="button" class="btn btn-o btn-sm" data-act="thumbFetch"' + (f.thumbBusy ? ' disabled' : '') + '>공유 이미지 불러오기</button>' +
-      '<input class="sr" type="file" id="rg-thumb" accept="image/png,image/jpeg,image/webp" data-upload="thumb"><label class="btn btn-o btn-sm" for="rg-thumb">이미지 직접 올리기</label>' +
-      (f.thumb ? '<button type="button" class="btn-t btn-sm" data-act="thumbClear">이미지 빼기</button>' : '') + '</div></div>';
-  }
-
   function tabReq(reqs) {
     if (!reqs.length) return '<div class="empty"><p><b>대기 중인 권한 요청이 없습니다.</b><br>직원이 포털에서 권한을 요청하면 여기에 나타납니다.</p></div>';
     return '<div class="tbl-wrap" style="margin-top:20px"><table class="tbl"><thead><tr><th scope="col">직원</th><th scope="col">요청한 서비스</th><th scope="col">요청 시각</th><th scope="col">처리</th></tr></thead><tbody>' +
@@ -866,7 +812,6 @@
     var m = String((e && (e.message || e.error_description || e.msg)) || e || '');
     if (e && e.code === 'P0001') return m;   // DB 함수가 직접 알려 주는 안내 문구
     if (/login_type|sso_audience/.test(m) && /column|schema cache/i.test(m)) return 'DB 업그레이드가 필요합니다. Supabase SQL Editor에서 supabase/upgrade-v7.sql을 실행해 주세요.';
-    if (/thumb/.test(m) && /column|schema cache/i.test(m)) return 'DB 업그레이드가 필요합니다. Supabase SQL Editor에서 supabase/upgrade-v8.sql을 실행해 주세요.';
     if (/Failed to fetch|NetworkError|network/i.test(m)) return '서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 해 주세요.';
     if (/관리자가 최소 한 명/.test(m)) return '관리자가 최소 한 명은 있어야 합니다.';
     if (/duplicate key|already exists|23505/i.test(m + (e && e.code))) {
@@ -902,8 +847,6 @@
       data.locked = rs[4].data || [];
       // upgrade-v7.sql(로그인 방식 열)을 실행했는지: 서비스가 하나라도 보이면 그 행에 열이 있는지로 판단
       data.v7 = !data.services.length || Object.prototype.hasOwnProperty.call(data.services[0], 'login_type');
-      // upgrade-v8.sql(썸네일 열)을 실행했는지
-      data.v8 = !data.services.length || Object.prototype.hasOwnProperty.call(data.services[0], 'thumb');
       var mrow = memberBy(me.email);
       if (!mrow || !mrow.active) throw { message: 'not-member' };
       me = mrow;
@@ -988,52 +931,6 @@
     img.src = src;
   }
 
-  // N2 채널 썸네일: 가로 640 × 세로 400으로 맞춰 잘라 JPEG로 저장합니다.
-  function readThumb(file) {
-    var f = ui.form;
-    if (!file) return;
-    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) { f.thumbErr = 'PNG, JPG, WebP 이미지만 올릴 수 있습니다.'; render(); return; }
-    if (file.size > 5 * 1024 * 1024) { f.thumbErr = '5MB 이하 이미지를 올려 주세요.'; render(); return; }
-    var src = URL.createObjectURL(file), img = new Image();
-    img.onload = function () {
-      var W = 640, H = 400, c = document.createElement('canvas'); c.width = W; c.height = H;
-      var w = img.naturalWidth || W, h = img.naturalHeight || H, k = Math.max(W / w, H / h);
-      var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
-      x.drawImage(img, (W - w * k) / 2, (H - h * k) / 2, w * k, h * k);
-      URL.revokeObjectURL(src);
-      var d = ''; try { d = c.toDataURL('image/jpeg', 0.82); } catch (e) {}
-      if (okThumb(d)) { f.thumb = d; f.thumbErr = ''; } else f.thumbErr = '이미지를 읽지 못했습니다. 다른 파일로 해 보세요.';
-      render();
-    };
-    img.onerror = function () { URL.revokeObjectURL(src); f.thumbErr = '이미지를 읽지 못했습니다. 다른 파일로 해 보세요.'; render(); };
-    img.src = src;
-  }
-  var META_MISSING = '공유 이미지를 가져오는 서버 함수(site-meta)가 아직 배포되지 않았습니다. 이미지를 직접 올리거나, README의 순서대로 함수를 배포하세요.';
-  function metaError(err) {
-    var res = err && err.context;
-    if (res && typeof res.json === 'function') {
-      var st = res.status;
-      return res.json().then(function (j) {
-        if (st === 404 && !(j && j.error)) return META_MISSING;
-        return (j && j.error) || ('공유 이미지를 가져오지 못했습니다. (' + st + ')');
-      }).catch(function () { return st === 404 ? META_MISSING : '공유 이미지를 가져오지 못했습니다. (' + st + ')'; });
-    }
-    var m = String((err && err.message) || err || '');
-    return Promise.resolve(/Failed to send|fetch/i.test(m) ? META_MISSING : (m || '공유 이미지를 가져오지 못했습니다.'));
-  }
-  // 사이트의 공유 이미지(og:image)를 서버 함수 site-meta로 찾아옵니다. 브라우저에서는 다른 사이트를 직접 읽을 수 없습니다.
-  function fetchThumb() {
-    var f = ui.form; if (!f.url || f.thumbBusy || !data.v8) return;
-    f.thumbBusy = true; f.thumbErr = ''; f.thumbTried = true; render();
-    sb.functions.invoke('site-meta', { body: { url: f.url } }).then(function (res) {
-      if (res.error) return metaError(res.error).then(function (m) { throw new Error(m); });
-      var img = okThumb(res.data && res.data.image);
-      if (!img) throw new Error('이 사이트에는 공유 이미지가 없습니다. 이미지를 직접 올려 주세요.');
-      f.thumb = img;
-    }).catch(function (e) { f.thumbErr = (e && e.message) || '공유 이미지를 가져오지 못했습니다.'; })
-      .then(function () { f.thumbBusy = false; if (ui.form === f) render(); });
-  }
-
   /* ---------- 동작 ---------- */
   function svcCanEdit(s) { return !!s && (me.role === 'admin' || (me.role === 'maker' && s.owner_email === me.email)); }
   var ACT = {
@@ -1056,8 +953,6 @@
       if (d.classList.contains('closing')) return;
       d.classList.add('closing'); setTimeout(finish, 210);
     },
-    thumbFetch: function () { fetchThumb(); },
-    thumbClear: function () { ui.form.thumb = ''; ui.form.thumbErr = ''; render(); },
     issueOpen: function () { ui.issue = blankIssue(); ui.issueOpen = true; ui.flash = null; render(); focusId('iu-email'); },
     issueRole: function (el) { ui.issue.role = el.dataset.v; render(); },
     logout: function () { ui.busy = true; render(); signOutWith(''); },
@@ -1107,9 +1002,7 @@
       var f = ui.form;
       f.loginType = el.dataset.v;
       if (f.loginType === 'sso' && !f.ssoAud) f.ssoAud = guessAud(f.host);
-      f.err = ''; f.thumbErr = ''; render();
-      // N2 채널을 고르면 사이트의 공유 이미지를 한 번 찾아 봅니다.
-      if (f.loginType === 'none' && data.v8 && !f.thumb && !f.thumbTried) fetchThumb();
+      f.err = ''; render();
     },
     openSso: function (el) {
       var s = svcById(el.dataset.id); if (!s || opening) return;
@@ -1117,7 +1010,7 @@
       var w = null;
       try { w = window.open('', '_blank'); } catch (e) { w = null; }
       if (w) { try { w.document.title = s.name; w.document.body.innerHTML = '<p style="font:15px sans-serif;padding:24px;color:#5b616b">' + esc(s.name) + ' 여는 중…</p>'; } catch (e) {} }
-      opening = s.id; hidePeek();
+      opening = s.id;
       var sel = '[data-id="' + cssEsc(s.id) + '"]';
       var els = [].slice.call($app.querySelectorAll('#dir .row' + sel + ', .pin' + sel));
       var btns = els.map(function (x) { return x.classList.contains('pin') ? x : x.querySelector('.go'); }).filter(Boolean);
@@ -1158,7 +1051,7 @@
     },
     edit: function (el) {
       var s = svcById(el.dataset.id); if (!svcCanEdit(s)) return;
-      ui.form = { step: 'detail', open: true, raw: '', err: '', url: s.url, host: hostOf(s.url), icon: s.icon || '', iconErr: '', name: s.name, desc: s.description || '', cat: s.category, groups: s.groups.slice(), users: s.allowed_emails.slice(), editId: s.id, loginType: loginType(s), ssoAud: s.sso_audience || guessAud(hostOf(s.url)), thumb: s.thumb || '', thumbBusy: false, thumbErr: '', thumbTried: !!s.thumb };
+      ui.form = { step: 'detail', open: true, raw: '', err: '', url: s.url, host: hostOf(s.url), icon: s.icon || '', iconErr: '', name: s.name, desc: s.description || '', cat: s.category, groups: s.groups.slice(), users: s.allowed_emails.slice(), editId: s.id, loginType: loginType(s), ssoAud: s.sso_audience || guessAud(hostOf(s.url)) };
       ui.flash = null; ui.pendingDel = null; render(); focusId('rg-name');
     },
     delAsk: function (el) { ui.pendingDel = el.dataset.id; ui.flash = null; render(); },
@@ -1275,7 +1168,7 @@
       if (r.err) { f.err = r.err; render(); focusId('rg-url'); return; }
       var dup = data.services.filter(function (s) { return norm(s.url) === norm(r.url); })[0];
       if (dup) { f.err = '이미 등록된 주소입니다: ' + dup.name; render(); focusId('rg-url'); return; }
-      ui.form = { step: 'detail', open: true, raw: f.raw, err: '', url: r.url, host: r.host, icon: r.icon, iconErr: '', name: r.name, desc: '', cat: r.cat, groups: ['all'], users: [], editId: null, loginType: 'own', ssoAud: guessAud(r.host), thumb: '', thumbBusy: false, thumbErr: '', thumbTried: false };
+      ui.form = { step: 'detail', open: true, raw: f.raw, err: '', url: r.url, host: r.host, icon: r.icon, iconErr: '', name: r.name, desc: '', cat: r.cat, groups: ['all'], users: [], editId: null, loginType: 'own', ssoAud: guessAud(r.host) };
       ui.flash = null; render(); focusId('rg-name');
     },
     save: function () {
@@ -1289,8 +1182,6 @@
         if (f.loginType === 'sso' && !/^[a-z0-9_-]{1,30}$/.test(aud)) { f.err = 'SSO 대상 이름은 영문 소문자, 숫자, -, _ 로 1~30자입니다. 예: eos'; render(); focusId('rg-aud'); return; }
         row.login_type = f.loginType; row.sso_audience = f.loginType === 'sso' ? aud : '';
       }
-      // 썸네일은 N2 채널에만 저장합니다. 로그인이 필요한 사이트는 포털이 그린 표지를 씁니다.
-      if (data.v8) row.thumb = f.loginType === 'none' ? okThumb(f.thumb) : '';
       if (f.editId) {
         var id = f.editId;
         run(function () { return sb.from('services').update(row).eq('id', id); }, '‘' + name + '’ 정보를 저장했습니다.', function () { ui.form = blankForm(); });
@@ -1374,8 +1265,6 @@
     if (p.length === 2) ui[p[0]][p[1]] = el.value; else ui[p[0]] = el.value;
     if (m === 'form.name') {
       var pv = document.getElementById('pv-name'); if (pv) pv.textContent = el.value.trim() || '이름 없음';
-      var th = document.getElementById('thumb'), f = ui.form;
-      if (th && f.loginType !== 'none') th.innerHTML = coverHtml({ name: f.name, url: f.url, icon: f.icon, login_type: f.loginType, thumb: '' });
     }
   });
   $app.addEventListener('change', function (e) {
@@ -1383,22 +1272,14 @@
     if (el.name === 'keep') { var k = document.getElementById('pkeep'); if (k) k.textContent = el.checked ? '로그인 상태 유지' : '창을 닫으면 로그아웃'; }
     if (el.dataset.model) { var p = el.dataset.model.split('.'); if (p.length === 2) ui[p[0]][p[1]] = el.value; else ui[p[0]] = el.value; }
     if (el.dataset.upload === 'icon') readIcon(el.files && el.files[0]);
-    if (el.dataset.upload === 'thumb') readThumb(el.files && el.files[0]);
     if (el.dataset.change && CHANGE[el.dataset.change] && !ui.busy) CHANGE[el.dataset.change](el);
   });
-  // 안내판: 마우스를 따라 가리키는 줄 표시가 움직이고, 잠깐 머물면 미리 보기가 뜹니다.
+  // 안내판: 마우스를 따라 가리키는 줄 표시가 움직입니다.
   $app.addEventListener('mouseover', function (e) {
     var r = e.target.closest && e.target.closest('#dir .row');
-    if (r) {
-      if (r.dataset.id !== hot) { hot = r.dataset.id; placeCursor(); }
-      if (r.dataset.id !== peekId || !document.querySelector('#peek.on')) wantPeek(r.dataset.id);
-      return;
-    }
-    if (!(e.target.closest && e.target.closest('#dir .rows'))) {
-      hidePeek();
-      var q = document.getElementById('svc-search');
-      if (hot && !(e.target.closest && e.target.closest('#dir')) && document.activeElement !== q && !opening) { hot = null; placeCursor(); }
-    }
+    if (r) { if (r.dataset.id !== hot) { hot = r.dataset.id; placeCursor(); } return; }
+    var q = document.getElementById('svc-search');
+    if (hot && !(e.target.closest && e.target.closest('#dir')) && document.activeElement !== q && !opening) { hot = null; placeCursor(); }
   });
   $app.addEventListener('focusin', function (e) {
     var r = e.target.closest && e.target.closest('#dir .row');
@@ -1427,7 +1308,6 @@
       hot = ids[i]; placeCursor();
       var row = rowEl(hot);
       if (row) { row.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' }); if (t.id !== 'svc-search') { var g = row.querySelector('.go'); if (g) g.focus({ preventScroll: true }); } }
-      wantPeek(hot);
       return;
     }
     if (k === 'Enter' && t.id === 'svc-search' && hot) {
