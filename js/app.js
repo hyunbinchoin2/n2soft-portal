@@ -181,22 +181,119 @@
   function focusId(id) { var el = document.getElementById(id); if (el) el.focus(); }
   function dis() { return ui.busy ? ' disabled' : ''; }
 
+  var lastView = '';
   function render() {
-    if (phase === 'loading') { $app.innerHTML = viewLoading(); return; }
-    if (phase === 'setup') { $app.innerHTML = viewSetup(); return; }
-    if (phase === 'fatal') { $app.innerHTML = viewFatal(); return; }
+    if (phase === 'loading') { $app.innerHTML = viewLoading(); lastView = 'loading'; return; }
+    if (phase === 'setup') { $app.innerHTML = viewSetup(); afterRender('setup'); return; }
+    if (phase === 'fatal') { $app.innerHTML = viewFatal(); afterRender('fatal'); return; }
     var r = route();
-    if (r === 'login') { $app.innerHTML = viewLogin(); document.title = '로그인 · 엔투소프트 통합 포털'; tick(); return; }
+    if (r === 'login') { $app.innerHTML = viewLogin(); document.title = '로그인 · 엔투소프트 통합 포털'; tick(); afterRender('login:' + ui.step); return; }
     $app.innerHTML = shell(r, r === 'portal' ? viewPortal() : viewAdmin(r));
     document.title = (r === 'portal' ? '서비스' : '관리 콘솔') + ' · 엔투소프트 통합 포털';
+    afterRender(r);
   }
+
+  /* ---------- 움직임 ---------- */
+  function reduced() { return !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); }
+  var enterTimer = null, shownFlash = null;
+  // 렌더할 때마다 하는 뒷정리: 처음 들어온 화면이면 등장 움직임, 표 제목 붙이기, 칩 표시 위치, 상단바 그림자
+  function afterRender(viewKey) {
+    var fresh = viewKey !== lastView; lastView = viewKey;
+    if (fresh && !reduced()) {
+      clearTimeout(enterTimer); $app.classList.add('enter');
+      enterTimer = setTimeout(function () { $app.classList.remove('enter'); }, 1100);
+    } else if (!fresh) { $app.classList.remove('enter'); }
+    shownFlash = ui.flash;
+    labelTables(); placeChipInd(false); onScroll();
+  }
+  // 좁은 화면에서 표를 카드처럼 쌓을 때 쓰는 칸 제목
+  function labelTables() {
+    $app.querySelectorAll('table.tbl').forEach(function (t) {
+      var heads = [].map.call(t.querySelectorAll('thead th'), function (th) { return th.textContent.trim(); });
+      t.querySelectorAll('tbody tr').forEach(function (tr) {
+        [].forEach.call(tr.children, function (td, i) { if (heads[i]) td.setAttribute('data-label', heads[i]); });
+      });
+    });
+  }
+  // 분류 칩: 선택 표시가 고른 칩으로 미끄러져 갑니다.
+  function placeChipInd(animate) {
+    var box = $app.querySelector('.chips[data-ind]'); if (!box) return;
+    var ind = box.querySelector('.chip-ind'), on = box.querySelector('.chip[aria-pressed=true]');
+    if (!ind || !on) return;
+    if (!animate || reduced()) ind.classList.add('no-anim');
+    ind.style.width = on.offsetWidth + 'px'; ind.style.height = on.offsetHeight + 'px';
+    ind.style.transform = 'translate(' + on.offsetLeft + 'px,' + on.offsetTop + 'px)';
+    box.classList.add('ind-on');
+    if (!animate || reduced()) { void ind.offsetWidth; ind.classList.remove('no-anim'); }
+  }
+  // 목록이 바뀔 때 카드가 순간이동하지 않고 새 자리로 옮겨 가게 합니다 (FLIP).
+  function flip(root, mutate) {
+    if (!root || reduced() || !root.animate) { mutate(); return; }
+    var before = {};
+    root.querySelectorAll('[data-flip]').forEach(function (el) { before[el.getAttribute('data-flip')] = el.getBoundingClientRect(); });
+    mutate();
+    var n = 0;
+    root.querySelectorAll('[data-flip]').forEach(function (el) {
+      var b = before[el.getAttribute('data-flip')], a = el.getBoundingClientRect();
+      if (b) {
+        var dx = b.left - a.left, dy = b.top - a.top;
+        if (Math.abs(dx) > 1 || Math.abs(dy) > 1) el.animate([{ transform: 'translate(' + dx + 'px,' + dy + 'px)' }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.22,.8,.24,1)' });
+      } else {
+        el.animate([{ opacity: 0, transform: 'translateY(8px) scale(.98)' }, { opacity: 1, transform: 'none' }], { duration: 320, delay: Math.min(n++, 8) * 30, easing: 'cubic-bezier(.22,.8,.24,1)', fill: 'backwards' });
+      }
+    });
+    var empty = root.querySelector('.empty');
+    if (empty) empty.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' });
+  }
+  function onScroll() { var t = $app.querySelector('.top'); if (t) t.classList.toggle('scrolled', (window.scrollY || 0) > 4); }
+  window.addEventListener('scroll', onScroll, { passive: true });
+  var resizeRaf = 0;
+  window.addEventListener('resize', function () { cancelAnimationFrame(resizeRaf); resizeRaf = requestAnimationFrame(function () { placeChipInd(false); }); });
+  // 카드 위에서 마우스를 따라오는 옅은 빛
+  var glowRaf = 0;
+  $app.addEventListener('pointermove', function (e) {
+    if (e.pointerType !== 'mouse') return;
+    var c = e.target.closest && e.target.closest('.card'); if (!c) return;
+    cancelAnimationFrame(glowRaf);
+    glowRaf = requestAnimationFrame(function () {
+      var r = c.getBoundingClientRect();
+      c.style.setProperty('--mx', (e.clientX - r.left) + 'px'); c.style.setProperty('--my', (e.clientY - r.top) + 'px');
+    });
+  });
+  // 프로필 메뉴: 바깥을 누르거나 Esc를 누르면 닫힘
+  function closeMenu(focusBack) {
+    var m = document.getElementById('pmenu'), b = $app.querySelector('.avatar-btn');
+    if (!m || m.hidden) return;
+    m.hidden = true; if (b) { b.setAttribute('aria-expanded', 'false'); if (focusBack) b.focus(); }
+  }
+  document.addEventListener('click', function (e) { if (!e.target.closest || !e.target.closest('.who')) closeMenu(false); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeMenu(true); });
 
   /* ---------- 화면: 시작 전 ---------- */
   function centerBox(inner) {
     return '<div class="login"><main class="login-main"><img class="login-logo" src="' + LOGO + '" alt="N2SOFT">' + inner + '</main>' +
       '<footer class="login-foot"><div>엔투소프트 임직원 전용 시스템입니다. 허가받지 않은 사용자의 접근을 금지합니다.</div><div>© N2SOFT</div></footer></div>';
   }
-  function viewLoading() { return centerBox('<div class="login-card"><p class="sub" role="status">불러오는 중입니다…</p></div>'); }
+  // 불러오는 중: 로그인해 둔 상태면 포털 모양의 뼈대를, 아니면 로그인 카드 모양의 뼈대를 먼저 보여 줍니다.
+  function hasSavedSession() {
+    try {
+      var stores = [window.localStorage, window.sessionStorage];
+      for (var i = 0; i < stores.length; i++) for (var k = 0; k < stores[i].length; k++) if (/auth-token/.test(stores[i].key(k) || '')) return true;
+    } catch (e) {}
+    return false;
+  }
+  function viewLoading() {
+    var status = '<p class="sr" role="status">불러오는 중입니다…</p>';
+    if (!hasSavedSession()) {
+      return centerBox('<div class="login-card" aria-hidden="true"><span class="sk" style="height:30px;width:55%"></span><span class="sk" style="height:16px;width:80%"></span>' +
+        '<span class="sk" style="height:46px;margin-top:8px"></span><span class="sk" style="height:48px"></span></div>' + status);
+    }
+    var card = '<div class="sk-card"><div class="sk-row"><span class="sk" style="width:44px;height:44px;border-radius:10px"></span><div style="flex:1;display:flex;flex-direction:column;gap:8px"><span class="sk" style="height:16px;width:50%"></span><span class="sk" style="height:12px;width:70%"></span></div></div>' +
+      '<span class="sk" style="height:12px;width:85%"></span><span class="sk" style="height:12px;width:40%;margin-top:auto"></span></div>';
+    return '<div aria-hidden="true"><div class="sk-top"><div><img src="' + LOGO + '" alt="" style="height:30px;opacity:.5"><span class="sk" style="height:20px;width:120px;margin-left:auto"></span></div></div>' +
+      '<div class="wrap"><div class="sk-head"><span class="sk" style="height:34px;width:min(360px,80%)"></span><span class="sk" style="height:16px;width:min(520px,90%)"></span></div>' +
+      '<div class="grid">' + card + card + card + card + card + card + '</div></div></div>' + status;
+  }
   function viewSetup() {
     return centerBox('<div class="login-card"><div><h1>설정이 필요합니다</h1><p class="sub">포털을 쓰려면 Supabase 연결 정보를 넣어야 합니다.</p></div>' +
       '<ol class="steps"><li>Supabase에서 프로젝트를 만듭니다.</li><li>SQL Editor에서 <code>supabase/schema.sql</code>을 실행합니다.</li><li><code>config.js</code>의 <code>SUPABASE_URL</code>과 <code>SUPABASE_KEY</code>를 채웁니다.</li></ol>' +
@@ -213,26 +310,26 @@
     if (ui.step === 'code') {
       body = '<form class="login-card" data-submit="verifyCode" novalidate>' +
         '<div><h1>인증번호 입력</h1><p class="sub"><b class="addr">' + esc(ui.email) + '</b>로 보낸 인증번호를 <b class="nowrap">' + CODE_MIN + '분 안에</b> 입력하세요.</p></div>' +
-        '<div class="field"><label for="lg-code">인증번호</label><input class="in otp" id="lg-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" spellcheck="false"></div>' +
-        (ui.loginErr ? '<p class="err" role="alert">' + esc(ui.loginErr) + '</p>'
-          : ui.loginNote ? '<p class="hint" role="status">' + esc(ui.loginNote) + '</p>'
+        '<div class="field' + (ui.loginErr ? ' shake' : '') + '"><label for="lg-code">인증번호</label><input class="in otp" id="lg-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" spellcheck="false"' + errAttr() + '>' + errHtml() + '</div>' +
+        (ui.loginErr ? '' : ui.loginNote ? '<p class="hint" role="status">' + esc(ui.loginNote) + '</p>'
           : '<p class="hint">발급된 계정일 때만 메일이 갑니다. 몇 분 안에 오지 않으면 스팸함을 확인하고, 그래도 없으면 관리자에게 계정 발급 여부를 물어보세요.</p>') +
-        '<button class="btn btn-primary btn-lg" type="submit"' + dis() + '>' + (ui.busy ? '확인 중…' : '로그인') + '</button>' +
+        '<button class="btn btn-primary btn-lg" type="submit"' + dis() + '>' + (ui.busy ? '<span class="spin" aria-hidden="true"></span>확인 중…' : '로그인') + '</button>' +
         '<div class="row-between"><button class="btn btn-text btn-sm" type="button" data-act="changeEmail">메일 주소 바꾸기</button>' +
         // 다시 받기는 처음 1분 동안 숨겨 두고, 1분이 지나면 저절로 나타납니다.
         '<button class="btn btn-text btn-sm" type="button" id="resend" data-act="resend"' + (Date.now() < ui.resendAt ? ' hidden' : '') + dis() + '>인증번호 다시 받기</button></div></form>';
     } else {
       body = '<form class="login-card" data-submit="sendCode" novalidate>' +
         '<div><h1>통합 포털</h1><p class="sub">회사 메일로 받은 인증번호로 로그인합니다.</p></div>' +
-        '<div class="field"><label for="lg-email">회사 메일</label><input class="in" id="lg-email" name="email" type="email" autocomplete="email" autocapitalize="off" spellcheck="false" placeholder="' + esc(DOMAINS.length ? '이름@' + DOMAINS[0] : '') + '" value="' + esc(ui.email) + '"></div>' +
+        '<div class="field' + (ui.loginErr ? ' shake' : '') + '"><label for="lg-email">회사 메일</label><input class="in" id="lg-email" name="email" type="email" autocomplete="email" autocapitalize="off" spellcheck="false" placeholder="' + esc(DOMAINS.length ? '이름@' + DOMAINS[0] : '') + '" value="' + esc(ui.email) + '"' + errAttr() + '>' + errHtml() + '</div>' +
         '<label class="check"><input type="checkbox" name="keep"' + (keepLogin() ? ' checked' : '') + '><span>로그인 상태 유지</span></label>' +
-        (ui.loginErr ? '<p class="err" role="alert">' + esc(ui.loginErr) + '</p>' : '') +
         (ui.loginNote ? '<p class="hint" role="status">' + esc(ui.loginNote) + '</p>' : '') +
-        '<button class="btn btn-primary btn-lg" type="submit"' + dis() + '>' + (ui.busy ? '보내는 중…' : '인증번호 받기') + '</button>' +
+        '<button class="btn btn-primary btn-lg" type="submit"' + dis() + '>' + (ui.busy ? '<span class="spin" aria-hidden="true"></span>보내는 중…' : '인증번호 받기') + '</button>' +
         '<p class="hint">계정은 관리자가 발급합니다. 처음이라면 관리자에게 발급을 요청하세요.</p></form>';
     }
     return centerBox(body);
   }
+  function errAttr() { return ui.loginErr ? ' aria-invalid="true" aria-describedby="lg-err"' : ''; }
+  function errHtml() { return ui.loginErr ? '<p class="err field-err" id="lg-err" role="alert">' + esc(ui.loginErr) + '</p>' : ''; }
   function tick() {
     var b = document.getElementById('resend');
     if (!b) return;
@@ -252,13 +349,16 @@
       '</nav>' +
       '<div class="who"><span class="avatar" aria-hidden="true">' + esc(me.name.charAt(0)) + '</span>' +
         '<span class="who-t"><b>' + esc(me.name) + '</b><small>' + esc(me.dept) + ' · ' + ROLE[me.role] + '</small></span>' +
-        '<button class="btn btn-outline btn-sm" type="button" data-act="logout">로그아웃</button></div>' +
+        '<button class="btn btn-outline btn-sm who-out" type="button" data-act="logout">로그아웃</button>' +
+        '<button class="avatar-btn" type="button" data-act="profile" aria-expanded="false" aria-controls="pmenu" aria-label="내 계정: ' + esc(me.name) + '"><span aria-hidden="true">' + esc(me.name.charAt(0)) + '</span></button>' +
+        '<div class="pmenu" id="pmenu" hidden><div><b>' + esc(me.name) + '</b><small>' + esc(me.email) + '</small><small>' + esc(me.dept) + ' · ' + ROLE[me.role] + '</small></div>' +
+        '<button class="btn btn-outline btn-sm" type="button" data-act="logout">로그아웃</button></div></div>' +
       '</div></header><main class="wrap">' + body + '</main>' +
       '<footer class="foot">© N2SOFT</footer>';
   }
   function flashHtml() {
     if (!ui.flash) return '';
-    return '<div class="flash' + (ui.flash.err ? ' bad' : '') + '" role="' + (ui.flash.err ? 'alert' : 'status') + '">' + (ui.flash.err ? I.alert : I.check) + '<span>' + esc(ui.flash.msg) + '</span></div>';
+    return '<div class="flash' + (ui.flash.err ? ' bad' : '') + (ui.flash !== shownFlash ? ' flash-new' : '') + '" role="' + (ui.flash.err ? 'alert' : 'status') + '">' + (ui.flash.err ? I.alert : I.check) + '<span>' + esc(ui.flash.msg) + '</span></div>';
   }
   function iconHtml(name, icon, sm) {
     var v = icon || '', cls = 'ico' + (sm ? ' sm' : '');
@@ -277,7 +377,7 @@
       ? '관리자 계정이라 공개된 서비스 ' + list.length + '개를 모두 볼 수 있습니다.'
       : esc(me.name) + '님(' + esc(me.dept) + ')이 쓸 수 있는 서비스는 ' + list.length + '개입니다.') +
       (list.length > 1 ? (loginKinds(list) > 1 ? ' 별표를 누르면 같은 묶음 맨 앞에 고정됩니다.' : ' 별표를 누르면 맨 앞에 고정됩니다.') : '');
-    var chips = cats.length > 2 ? '<div class="chips" role="group" aria-label="분류">' + cats.map(function (c) {
+    var chips = cats.length > 2 ? '<div class="chips" role="group" aria-label="분류" data-ind><span class="chip-ind" aria-hidden="true"></span>' + cats.map(function (c) {
       var n = c === '전체' ? list.length : list.filter(function (s) { return s.category === c; }).length;
       return '<button type="button" class="chip" data-act="cat" data-v="' + esc(c) + '" aria-pressed="' + (c === ui.cat) + '">' + esc(c) + '<span class="n">' + n + '</span></button>';
     }).join('') + '</div>' : '';
@@ -298,8 +398,10 @@
     { type: 'none', title: 'N2 채널', hint: '홈페이지, 뉴스처럼 누구나 볼 수 있는 회사 채널입니다.' }
   ];
   function loginKinds(list) { var seen = {}; list.forEach(function (s) { seen[loginType(s)] = 1; }); return Object.keys(seen).length; }
+  var cardIdx = 0;
   function cardsHtml() {
     var favs = data.favs, q = ui.q.trim().toLowerCase();
+    cardIdx = 0;
     var list = mine().filter(function (s) {
       return (ui.cat === '전체' || s.category === ui.cat) && (!q || (s.name + ' ' + s.description + ' ' + s.url).toLowerCase().indexOf(q) >= 0);
     });
@@ -312,7 +414,7 @@
     if (groups.length < 2) return '<div class="grid">' + list.map(cardHtml).join('') + '</div>';
     return groups.map(function (x) {
       var id = 'sg-' + x.g.type;
-      return '<section class="svc-group svc-group-' + x.g.type + '" aria-labelledby="' + id + '"><div class="sec-head"><h2 id="' + id + '">' + x.g.title + ' <span class="n">' + x.items.length + '</span></h2>' +
+      return '<section class="svc-group svc-group-' + x.g.type + '" aria-labelledby="' + id + '"><div class="sec-head" data-flip="g-' + x.g.type + '" style="--i:' + Math.min(cardIdx, 10) + '"><h2 id="' + id + '">' + x.g.title + ' <span class="n">' + x.items.length + '</span></h2>' +
         '<span class="hint">' + x.g.hint + '</span></div><div class="grid">' + x.items.map(cardHtml).join('') + '</div></section>';
     }).join('');
   }
@@ -326,14 +428,18 @@
     var go = t === 'sso'
       ? '<button class="card-go" type="button" data-act="openSso" data-id="' + esc(s.id) + '"' + aria + '>' + inner + '</button>'
       : '<a class="card-go" href="' + esc(s.url) + '" target="_blank" rel="noopener noreferrer"' + aria + '>' + inner + '</a>';
-    return '<article class="card card-' + t + '"><div class="card-top">' + iconHtml(s.name, s.icon) +
+    return '<article class="card card-' + t + '" data-flip="' + esc(s.id) + '" style="--i:' + Math.min(cardIdx++, 10) + '"><div class="card-top">' + iconHtml(s.name, s.icon) +
       '<div class="card-t"><h3>' + esc(s.name) + loginTag(s) + '</h3><div class="mono">' + esc(hostOf(s.url)) + '</div></div>' +
       '<button class="star" type="button" data-act="fav" data-id="' + esc(s.id) + '" aria-pressed="' + fav + '" aria-label="' + esc(s.name) + (fav ? ' 즐겨찾기 해제' : ' 즐겨찾기에 추가') + '">' + I.star + '</button></div>' +
       (s.description ? '<p class="desc">' + esc(s.description) + '</p>' : '') +
-      '<div class="card-foot"><span class="meta">' + esc(s.category) + ' · 담당 ' + esc(ownerName(s.owner_email)) + '</span>' +
+      '<div class="card-foot"><span class="meta">담당 ' + esc(ownerName(s.owner_email)) + '</span>' +
       go + '</div></article>';
   }
-  function renderCards() { var el = document.getElementById('cards'); if (me && el) el.innerHTML = cardsHtml(); }
+  function renderCards(animate) {
+    var el = document.getElementById('cards'); if (!me || !el) return;
+    if (animate) flip(el, function () { el.innerHTML = cardsHtml(); });
+    else el.innerHTML = cardsHtml();
+  }
 
   /* ---------- 화면: 관리 콘솔 ---------- */
   function viewAdmin(r) {
@@ -645,13 +751,26 @@
       if (Date.now() < ui.resendAt || ui.busy) return;
       sendOtp(ui.email, '새 인증번호를 보냈습니다. 방금 받은 번호를 ' + CODE_MIN + '분 안에 입력하세요.');
     },
-    cat: function (el) { ui.cat = el.dataset.v; render(); },
+    cat: function (el) {
+      if (ui.cat === el.dataset.v) return;
+      ui.cat = el.dataset.v;
+      $app.querySelectorAll('.chip[data-act="cat"]').forEach(function (c) { c.setAttribute('aria-pressed', String(c.dataset.v === ui.cat)); });
+      placeChipInd(true);
+      renderCards(true);
+    },
+    profile: function (el) {
+      var m = document.getElementById('pmenu'); if (!m) return;
+      if (!m.hidden) { closeMenu(true); return; }
+      m.hidden = false; el.setAttribute('aria-expanded', 'true');
+      var b = m.querySelector('button'); if (b) b.focus();
+    },
     fav: function (el) {
       // 화면을 바로 바꾸고, 저장은 뒤에서 순서대로 합니다. 실패하면 원래대로 돌려놓습니다.
       var id = el.dataset.id, on = data.favs.indexOf(id) >= 0;
       data.favs = on ? data.favs.filter(function (x) { return x !== id; }) : data.favs.concat([id]);
-      renderCards();
-      var b = $app.querySelector('.star[data-id="' + id + '"]'); if (b) b.focus();
+      renderCards(true);
+      var b = $app.querySelector('.star[data-id="' + id + '"]');
+      if (b) { b.focus({ preventScroll: true }); if (!on && !reduced()) b.classList.add('pop'); }
       syncFav(id);
     },
     request: function (el) {
@@ -678,6 +797,14 @@
       try { w = window.open('', '_blank'); } catch (e) { w = null; }
       if (w) { try { w.document.title = s.name; w.document.body.innerHTML = '<p style="font:15px sans-serif;padding:24px;color:#5b616b">' + esc(s.name) + ' 여는 중…</p>'; } catch (e) {} }
       el.disabled = true;
+      var card = el.closest('.card'), lab = el.querySelector('.go-label'), was = lab ? lab.textContent : '';
+      if (card) card.classList.add('is-opening');
+      if (lab) { lab.textContent = '여는 중'; lab.insertAdjacentHTML('beforebegin', '<span class="spin" aria-hidden="true"></span>'); }
+      var done = function () {
+        el.disabled = false;
+        if (card) card.classList.remove('is-opening');
+        if (lab) { lab.textContent = was; var sp = el.querySelector('.spin'); if (sp) sp.remove(); }
+      };
       sb.functions.invoke('sso-ticket', { body: { service_id: s.id } }).then(function (res) {
         if (res.error) return fnError(res.error).then(function (m) { throw new Error(m); });
         var url = res.data && res.data.url;
@@ -686,8 +813,9 @@
         else location.href = url;
       }).catch(function (e) {
         if (w && !w.closed) w.close();
+        done();
         flash((e && e.message) || 'N2 패스로 열지 못했습니다.', true); render();
-      }).then(function () { el.disabled = false; });
+      }).then(done);
     },
     formUserRm: function (el) { ui.form.users = ui.form.users.filter(function (x) { return x !== el.dataset.v; }); render(); },
     pickIcon: function (el) {
@@ -898,7 +1026,7 @@
   });
   $app.addEventListener('input', function (e) {
     var el = e.target;
-    if (el.id === 'svc-search') { ui.q = el.value; renderCards(); return; }
+    if (el.id === 'svc-search') { ui.q = el.value; renderCards(true); return; }
     var m = el.dataset.model; if (!m) return;
     var p = m.split('.');
     if (p.length === 2) ui[p[0]][p[1]] = el.value; else ui[p[0]] = el.value;
