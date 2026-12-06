@@ -320,11 +320,11 @@
     } else {
       body = '<form class="login-card" data-submit="sendCode" novalidate>' +
         '<div><h1>통합 포털</h1><p class="sub">회사 메일로 받은 인증번호로 로그인합니다.</p></div>' +
-        '<div class="field' + (ui.loginErr ? ' shake' : '') + '"><label for="lg-email">회사 메일</label><input class="in" id="lg-email" name="email" type="email" autocomplete="email" autocapitalize="off" spellcheck="false" placeholder="' + esc(DOMAINS.length ? '이름@' + DOMAINS[0] : '') + '" value="' + esc(ui.email) + '"' + errAttr() + '>' + errHtml() + '</div>' +
+        '<div class="field' + (ui.loginErr ? ' shake' : '') + '"><label for="lg-email">회사 메일</label><input class="in" id="lg-email" name="email" type="email" autocomplete="email" autocapitalize="off" spellcheck="false" value="' + esc(ui.email) + '"' + errAttr() + '>' + errHtml() + '</div>' +
         '<label class="check"><input type="checkbox" name="keep"' + (keepLogin() ? ' checked' : '') + '><span>로그인 상태 유지</span></label>' +
         (ui.loginNote ? '<p class="hint" role="status">' + esc(ui.loginNote) + '</p>' : '') +
         '<button class="btn btn-primary btn-lg" type="submit"' + dis() + '>' + (ui.busy ? '<span class="spin" aria-hidden="true"></span>보내는 중…' : '인증번호 받기') + '</button>' +
-        '<p class="hint">계정은 관리자가 발급합니다. 처음이라면 관리자에게 발급을 요청하세요.</p></form>';
+        '<p class="hint">계정은 관리자가 발급합니다.<br>처음이라면 관리자에게 발급을 요청하세요.</p></form>';
     }
     return centerBox(body);
   }
