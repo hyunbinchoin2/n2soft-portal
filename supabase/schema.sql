@@ -297,11 +297,62 @@ alter table public.services drop constraint if exists services_sso_audience_chec
 alter table public.services add constraint services_sso_audience_check
   check (sso_audience ~ '^[a-z0-9_-]{0,30}$' and (login_type <> 'sso' or sso_audience <> ''));
 
--- ---- v8: N2 채널 썸네일 (upgrade-v8.sql과 같음) ----
--- thumb: N2 채널 사이트의 공유 이미지 주소(https://...) 또는 직접 올린 이미지(data:image/...).
--- N2 패스·개별 계정 서비스는 비워 두고, 포털이 그린 고정 표지를 씁니다.
-alter table public.services add column if not exists thumb text not null default '';
-alter table public.services drop constraint if exists services_thumb_check;
-alter table public.services add constraint services_thumb_check
-  check (thumb = '' or (length(thumb) < 700000 and (thumb like 'https://%' or thumb like 'data:image/%')));
+-- ---- N2 픽: 직원들이 공유하는 유익한 웹사이트 (upgrade-pick.sql과 같음) ----
+
+create table if not exists public.links (
+  id          uuid primary key default gen_random_uuid(),
+  url         text not null,
+  title       text not null,
+  description text not null default '',
+  category    text not null default '',
+  icon        text not null default '',
+  created_by  text not null default public.current_email(),
+  created_at  timestamptz not null default now()
+);
+alter table public.links drop constraint if exists links_url_check;
+alter table public.links add constraint links_url_check check (url ~ '^https?://' and length(url) <= 2000);
+alter table public.links drop constraint if exists links_title_check;
+alter table public.links add constraint links_title_check check (length(btrim(title)) between 1 and 80);
+alter table public.links drop constraint if exists links_text_check;
+alter table public.links add constraint links_text_check check (length(description) <= 200 and length(category) <= 20);
+alter table public.links drop constraint if exists links_icon_check;
+alter table public.links add constraint links_icon_check check (icon = '' or (icon ~ '^https://' and length(icon) <= 500));
+-- 같은 사이트를 두 번 공유하지 않도록 (대소문자 무시)
+create unique index if not exists links_url_key on public.links (lower(url));
+
+create table if not exists public.link_likes (
+  link_id    uuid not null references public.links(id) on delete cascade,
+  email      text not null default public.current_email(),
+  created_at timestamptz not null default now(),
+  primary key (link_id, email)
+);
+
+alter table public.links      enable row level security;
+alter table public.link_likes enable row level security;
+
+drop policy if exists links_select on public.links;
+create policy links_select on public.links for select to authenticated
+  using (public.is_member());
+drop policy if exists links_insert on public.links;
+create policy links_insert on public.links for insert to authenticated
+  with check (public.is_member() and created_by = public.current_email());
+drop policy if exists links_update on public.links;
+create policy links_update on public.links for update to authenticated
+  using (public.is_member() and (created_by = public.current_email() or public.is_admin()))
+  with check (public.is_member() and (created_by = public.current_email() or public.is_admin()));
+drop policy if exists links_delete on public.links;
+create policy links_delete on public.links for delete to authenticated
+  using (public.is_member() and (created_by = public.current_email() or public.is_admin()));
+
+drop policy if exists link_likes_select on public.link_likes;
+create policy link_likes_select on public.link_likes for select to authenticated
+  using (public.is_member());
+drop policy if exists link_likes_insert on public.link_likes;
+create policy link_likes_insert on public.link_likes for insert to authenticated
+  with check (public.is_member() and email = public.current_email());
+drop policy if exists link_likes_delete on public.link_likes;
+create policy link_likes_delete on public.link_likes for delete to authenticated
+  using (public.is_member() and email = public.current_email());
+
+-- API가 새 표를 바로 알아보도록 스키마 캐시를 새로 읽게 합니다.
 notify pgrst, 'reload schema';

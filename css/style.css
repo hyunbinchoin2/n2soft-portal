@@ -252,6 +252,44 @@ select.in{appearance:none;-webkit-appearance:none;background:#fff url("data:imag
 .sk-rows{display:grid;gap:0;margin-top:32px;border-top:1px solid var(--rule)}
 .sk-row{display:flex;align-items:center;gap:16px;height:74px;padding:0 12px;border-bottom:1px solid var(--rule)}
 
+/* ===== N2 픽: 직원들이 공유하는 유익한 사이트 ===== */
+.phead-in{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;flex-wrap:wrap;padding-block:48px 44px}
+.phead-in .btn{flex:none}
+.ptool{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:32px}
+.ptool .find{flex:1;min-width:240px;max-width:480px;height:48px}
+.ptool .find input{font-size:16px}
+.seg{display:inline-flex;padding:3px;border-radius:12px;background:var(--wash)}
+.seg button{height:38px;padding:0 14px;border-radius:9px;font-size:14px;font-weight:600;color:var(--mute);transition:background-color .15s,color .15s,box-shadow .15s}
+.seg button[aria-pressed=true]{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(21,24,29,.14)}
+.kmain .tabs{margin-top:24px}
+#picks{padding-bottom:24px}
+.picks{list-style:none;margin-top:12px;border-top:1px solid var(--rule)}
+.tabs+#picks .picks{margin-top:0;border-top:0}
+.pk{position:relative;display:grid;grid-template-columns:40px minmax(0,1fr) auto;column-gap:16px;align-items:start;padding:18px 12px;border-bottom:1px solid var(--rule);transition:background-color .2s}
+.pk>.tile{margin-top:2px}
+.pk-main{min-width:0}
+.pk-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pk-t{font-weight:600;font-size:17px;line-height:1.35;color:var(--ink);text-decoration:none}
+/* 줄 어디를 눌러도 사이트가 새 창으로 열립니다. 도움 돼요·고치기는 그 위에 있습니다. */
+.pk-t::after{content:"";position:absolute;inset:0}
+.pk-t:focus-visible{outline:none}
+.pk-t:focus-visible::after{outline:2px solid var(--ink);outline-offset:-2px;border-radius:12px}
+.pk-new{font-size:12px;font-weight:600;color:var(--red-d);background:var(--red-soft);border-radius:999px;padding:0 8px;line-height:20px;white-space:nowrap}
+.pk-d{margin-top:4px;color:var(--ink2);font-size:15px;line-height:1.6;max-width:70ch}
+.pk-m{margin-top:8px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;font-size:13px;color:var(--mute)}
+.pk-host{color:var(--ink2)}
+.pk-cat{border:1px solid var(--rule2);border-radius:999px;padding:0 8px;line-height:20px}
+.pk-who{display:inline-flex;align-items:center;gap:6px}
+.pk-who i{width:20px;height:20px;border-radius:50%;background:var(--wash);color:var(--ink2);font-style:normal;font-size:11px;font-weight:600;display:grid;place-items:center}
+.pk-side{position:relative;z-index:2;display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.like{display:inline-flex;align-items:center;gap:6px;height:38px;padding:0 12px;border-radius:999px;border:1px solid var(--rule2);background:#fff;font-size:14px;font-weight:600;color:var(--ink2);white-space:nowrap;transition:border-color .15s,color .15s,background-color .15s,transform .12s var(--e)}
+.like:active{transform:scale(.96)}
+.like b{font-variant-numeric:tabular-nums;min-width:1ch;text-align:center}
+.like[aria-pressed=true]{border-color:#e7b9b4;color:var(--red);background:var(--red-soft)}
+.like[aria-pressed=true] svg{fill:currentColor}
+.like.pop svg{animation:starpop .42s var(--e)}
+textarea.in{height:auto;min-height:96px;padding:12px 14px;line-height:1.55;resize:vertical}
+
 /* ===== 관리 콘솔 ===== */
 .amain .wrap{padding-block:44px 32px}
 .amain .tabs{margin-top:28px}
@@ -350,6 +388,8 @@ select.in{appearance:none;-webkit-appearance:none;background:#fff url("data:imag
   .btn-o:hover:not(:disabled),.btn-outline:hover:not(:disabled){border-color:var(--ink)}
   .btn-t:hover,.btn-text:hover{color:var(--ink);background:var(--wash)}
   .tbl tbody tr:hover{background:#f8f9fa}
+  .pk:hover{background:#f8f9fa}
+  .like:hover:not([aria-pressed=true]){border-color:var(--ink);color:var(--ink)}
   .opt:hover{border-color:var(--ink)}
   .tg:hover:not([aria-pressed=true]):not(.on),.ipk:hover:not([aria-pressed=true]){border-color:var(--ink)}
   .x:hover{background:var(--wash)}
@@ -398,6 +438,11 @@ select.in{appearance:none;-webkit-appearance:none;background:#fff url("data:imag
   .grp-h{padding-inline:8px}
   .grp-h p{margin-left:0}
   .pin{width:190px}
+  .phead-in{padding-block:28px}
+  .phead-in .btn{width:100%}
+  .ptool .find{max-width:none}
+  .pk{grid-template-columns:40px minmax(0,1fr);padding:16px 4px 16px 8px}
+  .pk-side{grid-column:2;justify-content:flex-start;margin-top:10px}
   .amain .wrap{padding-block:28px 24px}
   .tbl thead{display:none}
   .tbl tr{display:grid;padding:10px 4px;border-bottom:1px solid var(--rule)}

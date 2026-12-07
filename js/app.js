@@ -11,6 +11,8 @@
   var FALLBACK_GROUPS = C.GROUPS || ['경영지원', '개발', '영업', '기획'];
   function groups() { return data.departments.length ? data.departments.map(function (d) { return d.name; }) : FALLBACK_GROUPS; }
   var CATS = C.CATS || ['업무', '개발', '영업', '경영'];
+  // N2 픽(공유 사이트) 분류. config.js에 PICK_CATS를 넣으면 그것을 씁니다.
+  var PICK_CATS = C.PICK_CATS || ['업무 도구', 'AI', '개발', '디자인', '보안', '배움', '읽을거리'];
   var DOMAINS = (C.EMAIL_DOMAINS || []).map(function (d) { return String(d).toLowerCase().replace(/^@/, ''); });
   var RESEND = Number(C.RESEND_SECONDS) || 60;
   var CODE_MIN = Number(C.CODE_VALID_MINUTES) || 10;
@@ -30,7 +32,8 @@
     chev: ic(20, 1.8, '<path d="m9 6 6 6-6 6"/>'),
     x: ic(16, 2, P_X), xLg: ic(20, 1.8, P_X),
     out: ic(18, 1.8, '<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/><path d="M10 16l-4-4 4-4M6 12h10"/>'),
-    plus: ic(18, 2, '<path d="M12 5v14M5 12h14"/>')
+    plus: ic(18, 2, '<path d="M12 5v14M5 12h14"/>'),
+    like: ic(17, 1.8, '<path d="M7 10.5V20H4.5A1.5 1.5 0 0 1 3 18.5V12a1.5 1.5 0 0 1 1.5-1.5H7zm0 0 3.6-6.6A1.8 1.8 0 0 1 14 4.6V9h4.8a2 2 0 0 1 2 2.4l-1.3 6.8A2.2 2.2 0 0 1 17.3 20H7"/>')
   };
 
   /* ---------- 내장 아이콘 ---------- */
@@ -136,7 +139,7 @@
   var sb = null, session = null, me = null;
   var phase = 'loading';          // loading | setup | fatal | ready
   var fatalMsg = '';
-  var data = { members: [], services: [], requests: [], favs: [], locked: [], departments: [], deptMissing: false, v7: true };
+  var data = { members: [], services: [], requests: [], favs: [], locked: [], departments: [], deptMissing: false, v7: true, links: [], likes: [], pickMissing: false };
   var favServer = {};               // 즐겨찾기의 서버 저장 상태 (화면은 먼저 바꾸고 뒤에서 맞춥니다)
   var favChain = Promise.resolve();
   function blankForm() { return { step: 'url', open: false, raw: '', err: '', url: '', host: '', icon: '', iconErr: '', name: '', desc: '', cat: CATS[0], groups: ['all'], users: [], editId: null, loginType: 'own', ssoAud: '' }; }
@@ -144,7 +147,8 @@
   function freshUi() {
     return { step: 'email', email: '', loginErr: '', loginNote: '', resendAt: 0, busy: false,
       q: '', cat: '전체', flash: null, pendingDel: null, pendingUserDel: null, form: blankForm(), issue: blankIssue(), issueOpen: false,
-      deptNew: '', deptErr: '', deptEdit: null, deptEditName: '', deptDel: null };
+      deptNew: '', deptErr: '', deptEdit: null, deptEditName: '', deptDel: null,
+      pq: '', pcat: '전체', psort: 'new', pform: blankPick(), pdel: null };
   }
   var ui = freshUi();
   function flash(msg, isErr) { ui.flash = { msg: msg, err: !!isErr }; }
@@ -175,13 +179,14 @@
   function hasMyRequest(sid) { return data.requests.some(function (q) { return q.service_id === sid && q.email === me.email; }); }
 
   /* ---------- 라우팅 ---------- */
-  var ROUTES = ['login', 'portal', 'admin', 'admin-requests', 'admin-users', 'admin-depts'];
+  var ROUTES = ['login', 'portal', 'pick', 'admin', 'admin-requests', 'admin-users', 'admin-depts'];
   function route() {
     var r = (location.hash || '').replace(/^#/, '') || 'portal';
     if (ROUTES.indexOf(r) < 0) r = 'portal';
     if (!me) return 'login';
     if (r === 'login') return 'portal';
     if (r.indexOf('admin') === 0 && !isManager(me)) return 'portal';
+    if (r === 'pick' && data.pickMissing && me.role !== 'admin') return 'portal';
     if ((r === 'admin-users' || r === 'admin-depts') && me.role !== 'admin') return 'admin';
     return r;
   }
@@ -198,8 +203,8 @@
     if (phase === 'fatal') { $app.innerHTML = viewFatal(); afterRender('fatal', keep); return; }
     var r = route();
     if (r === 'login') { $app.innerHTML = viewLogin(); document.title = '로그인 · 엔투소프트 통합 포털'; tick(); afterRender('login:' + ui.step, keep); return; }
-    $app.innerHTML = shell(r, r === 'portal' ? viewPortal() : viewAdmin(r));
-    document.title = (r === 'portal' ? '서비스' : '관리 콘솔') + ' · 엔투소프트 통합 포털';
+    $app.innerHTML = shell(r, r === 'portal' ? viewPortal() : r === 'pick' ? viewPick() : viewAdmin(r));
+    document.title = (r === 'portal' ? '서비스' : r === 'pick' ? 'N2 픽' : '관리 콘솔') + ' · 엔투소프트 통합 포털';
     afterRender(r, keep);
   }
   function cssEsc(v) { return String(v).replace(/["\\]/g, '\\$&'); }
@@ -226,7 +231,7 @@
       enterTimer = setTimeout(function () { $app.classList.remove('enter'); }, 900);
     } else if (!fresh) { $app.classList.remove('enter'); }
     labelTables(); onScroll();
-    placeInd(document.getElementById('cats'));
+    placeInd(document.getElementById('cats')); placeInd(document.getElementById('pcats'));
     placeTabs();
     var dr = $app.querySelector('.dr-b');
     document.body.classList.toggle('lock', !!dr);
@@ -482,12 +487,13 @@
     return '<header class="top"><div class="wrap top-in">' +
       '<a class="brand" href="#portal" aria-label="엔투소프트 통합 포털"><img src="' + LOGO + '" alt="N2SOFT"><i aria-hidden="true"></i><span>통합 포털</span></a>' +
       '<nav class="nav" aria-label="주요 메뉴"><a href="#portal"' + on(r === 'portal') + '>서비스</a>' +
+        (!data.pickMissing || me.role === 'admin' ? '<a href="#pick"' + on(r === 'pick') + '>N2 픽</a>' : '') +
         (isManager(me) ? '<a href="#admin"' + on(r.indexOf('admin') === 0) + '>관리 콘솔' + (pend ? '<span class="badge">' + pend + '</span><span class="sr">건 대기</span>' : '') + '</a>' : '') +
       '</nav>' +
       '<div class="me"><button class="av" type="button" data-act="profile" aria-expanded="false" aria-controls="pmenu" aria-haspopup="true" aria-label="내 계정: ' + esc(me.name) + '">' + esc(me.name.charAt(0)) + '</button>' +
         '<div class="menu" id="pmenu" hidden><div class="m-who"><b>' + esc(me.name) + '</b><span>' + esc(me.email) + '</span><span class="m-tags"><em>' + esc(me.dept) + '</em><em>' + ROLE[me.role] + '</em></span></div>' +
         '<button class="m-out" type="button" data-act="logout">' + I.out + '로그아웃</button></div></div>' +
-      '</div></header><main id="main" class="' + (r === 'portal' ? 'pmain' : 'amain') + '">' + body + '</main>' +
+      '</div></header><main id="main" class="' + (r === 'portal' ? 'pmain' : r === 'pick' ? 'kmain' : 'amain') + '">' + body + '</main>' +
       '<footer class="foot"><div class="wrap">© N2SOFT</div></footer>';
   }
   function iconHtml(name, icon, sm) {
@@ -619,6 +625,123 @@
     cur.style.transform = 'translateY(' + r.offsetTop + 'px)'; cur.style.height = r.offsetHeight + 'px'; cur.style.opacity = 1;
     if (jump) { void cur.offsetWidth; cur.style.transition = ''; }
   }
+  /* ---------- 화면: N2 픽 (직원들이 공유하는 유익한 사이트) ---------- */
+  function blankPick() { return { open: false, step: 'url', raw: '', err: '', url: '', host: '', icon: '', title: '', desc: '', cat: PICK_CATS[0], editId: null }; }
+  function linkById(id) { for (var i = 0; i < data.links.length; i++) if (data.links[i].id === id) return data.links[i]; return null; }
+  function likeCount(id) { var n = 0; data.likes.forEach(function (x) { if (x.link_id === id) n++; }); return n; }
+  function likedByMe(id) { return data.likes.some(function (x) { return x.link_id === id && x.email === me.email; }); }
+  function sharerName(email) { var m = memberBy(email); return m ? m.name : String(email || '').split('@')[0]; }
+  function canEditLink(l) { return l.created_by === me.email || me.role === 'admin'; }
+  // 주소에서 사이트 이름을 짐작합니다. 예: www.notion.so → Notion, n2soft.co.kr → N2soft
+  function guessTitle(host) {
+    var p = String(host || '').split('.'), i = p.length - 2;
+    if (i > 0 && /^(co|or|go|ac|ne|re|pe|com|net|org|gov|edu)$/.test(p[i]) && p[i - 1]) i--;
+    var w = p[Math.max(0, i)] || host;
+    return w.charAt(0).toUpperCase() + w.slice(1);
+  }
+  function ago(ts) {
+    var t = new Date(ts).getTime(); if (isNaN(t)) return '';
+    var s = (Date.now() - t) / 1000;
+    if (s < 60) return '방금';
+    if (s < 3600) return Math.floor(s / 60) + '분 전';
+    if (s < 86400) return Math.floor(s / 3600) + '시간 전';
+    if (s < 86400 * 7) return Math.floor(s / 86400) + '일 전';
+    var d = new Date(t), y = d.getFullYear() !== new Date().getFullYear() ? d.getFullYear() + '년 ' : '';
+    return y + (d.getMonth() + 1) + '월 ' + d.getDate() + '일';
+  }
+  function hlq(t, q) {
+    t = String(t || ''); q = String(q || '').trim(); var i = q ? t.toLowerCase().indexOf(q.toLowerCase()) : -1;
+    return i < 0 ? esc(t) : esc(t.slice(0, i)) + '<mark>' + esc(t.slice(i, i + q.length)) + '</mark>' + esc(t.slice(i + q.length));
+  }
+  function pickList() {
+    var q = ui.pq.trim().toLowerCase();
+    var list = data.links.filter(function (l) {
+      return (ui.pcat === '전체' || l.category === ui.pcat) &&
+        (!q || [l.title, l.description, hostOf(l.url), l.category, sharerName(l.created_by)].join(' ').toLowerCase().indexOf(q) >= 0);
+    });
+    var byNew = function (a, b) { return a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0; };
+    if (ui.psort === 'like') list.sort(function (a, b) { return (likeCount(b.id) - likeCount(a.id)) || byNew(a, b); });
+    else list.sort(byNew);
+    return list;
+  }
+  function viewPick() {
+    var n = data.links.length;
+    var head = '<section class="hero"><div class="wrap phead-in"><div class="hi"><h1>N2 픽</h1><p class="lead">' +
+      (n ? '동료들이 직접 써 보고 고른 유익한 사이트 ' + n + '곳입니다. 알고 있는 좋은 곳이 있으면 공유해 주세요.'
+         : '동료들이 직접 써 보고 고른 유익한 사이트를 모읍니다. 업무에 도움이 된 곳이 있으면 첫 번째로 공유해 주세요.') + '</p></div>' +
+      (data.pickMissing ? '' : '<button class="btn btn-p" type="button" data-act="pickOpen">' + I.plus + '사이트 공유</button>') + '</div></section>';
+    if (data.pickMissing) {
+      return head + '<div class="wrap"><div class="empty"><p><b>N2 픽을 쓰려면 DB 업그레이드가 필요합니다.</b><br>Supabase SQL Editor에서 <code>supabase/upgrade-pick.sql</code>을 한 번 실행하세요. 실행하기 전에는 관리자에게만 이 메뉴가 보입니다.</p></div></div>';
+    }
+    var cats = ['전체'].concat(PICK_CATS.filter(function (c) { return data.links.some(function (l) { return l.category === c; }); }));
+    data.links.forEach(function (l) { if (l.category && cats.indexOf(l.category) < 0) cats.push(l.category); });
+    if (cats.indexOf(ui.pcat) < 0) ui.pcat = '전체';
+    var tools = n ? '<div class="ptool"><div class="find">' + I.search + '<label class="sr" for="pick-search">공유된 사이트 검색</label>' +
+        '<input id="pick-search" type="search" value="' + esc(ui.pq) + '" placeholder="사이트 이름, 설명, 공유한 사람으로 찾기" autocomplete="off" spellcheck="false">' +
+        '<button type="button" class="clr" data-act="pickClearQ" aria-label="검색어 지우기"' + (ui.pq ? '' : ' hidden') + '>' + I.x + '</button></div>' +
+      '<div class="seg" role="group" aria-label="정렬">' +
+        '<button type="button" data-act="pickSort" data-v="new" aria-pressed="' + (ui.psort === 'new') + '">최신순</button>' +
+        '<button type="button" data-act="pickSort" data-v="like" aria-pressed="' + (ui.psort === 'like') + '">도움 돼요 순</button></div></div>' : '';
+    var tabs = cats.length > 2 ? '<div class="tabs" id="pcats" role="group" aria-label="분류">' + cats.map(function (c) {
+      var k = c === '전체' ? n : data.links.filter(function (l) { return l.category === c; }).length;
+      return '<button type="button" class="tab" data-act="pickCat" data-v="' + esc(c) + '" aria-pressed="' + (c === ui.pcat) + '">' + esc(c) + '<span class="n">' + k + '</span></button>';
+    }).join('') + '<span class="ind" aria-hidden="true"></span></div>' : '';
+    return head + '<div class="wrap later">' + tools + tabs + '<div id="picks">' + picksHtml() + '</div></div>' + pickDrawer();
+  }
+  function picksHtml() {
+    var list = pickList(), q = ui.pq.trim();
+    if (!data.links.length) return '<div class="empty"><p><b>아직 공유된 사이트가 없습니다.</b><br>업무에 도움이 된 사이트를 공유하면 동료들의 시간을 아낄 수 있습니다.</p><button class="btn btn-o" type="button" data-act="pickOpen">' + I.plus + '첫 사이트 공유하기</button></div>';
+    if (!list.length) return '<div class="empty">' + I.searchLg + '<p><b>‘' + esc(q) + '’에 맞는 사이트가 없습니다.</b><br>다른 말로 찾아보거나, 알고 있는 곳이라면 직접 공유해 주세요.</p><button type="button" class="btn btn-o" data-act="pickClearQ">검색 지우기</button></div>';
+    return '<ul class="picks">' + list.map(pickRow).join('') + '</ul>';
+  }
+  function pickRow(l) {
+    var id = esc(l.id), n = likeCount(l.id), liked = likedByMe(l.id), q = ui.pq, who = sharerName(l.created_by);
+    var fresh = Date.now() - new Date(l.created_at).getTime() < 3 * 86400000 && l.created_by !== me.email;
+    var tools = !canEditLink(l) ? '' : ui.pdel === l.id
+      ? '<span class="acts"><span class="sub2">삭제할까요?</span><button class="btn btn-danger btn-sm" type="button" data-act="pickDelYes" data-id="' + id + '"' + dis() + '>삭제</button><button class="btn-t btn-sm" type="button" data-act="pickDelNo">취소</button></span>'
+      : '<span class="acts"><button class="btn-t btn-sm" type="button" data-act="pickEdit" data-id="' + id + '">고치기</button><button class="btn-t btn-sm muted" type="button" data-act="pickDelAsk" data-id="' + id + '">삭제</button></span>';
+    return '<li class="pk" data-flip="k' + id + '">' + iconHtml(l.title, l.icon) +
+      '<div class="pk-main"><div class="pk-h"><a class="pk-t" href="' + esc(l.url) + '" target="_blank" rel="noopener noreferrer">' + hlq(l.title, q) + '<span class="sr"> (새 창)</span></a>' +
+        (fresh ? '<span class="pk-new">새로 올라옴</span>' : '') + '</div>' +
+        (l.description ? '<p class="pk-d">' + hlq(l.description, q) + '</p>' : '') +
+        '<p class="pk-m"><span class="pk-host">' + hlq(hostOf(l.url), q) + '</span>' + (l.category ? '<span class="pk-cat">' + esc(l.category) + '</span>' : '') +
+        '<span class="pk-who"><i aria-hidden="true">' + esc(who.charAt(0)) + '</i>' + hlq(who, q) + '<span class="sr">님이 공유</span></span><span>' + esc(ago(l.created_at)) + '</span></p></div>' +
+      '<div class="pk-side"><button class="like" type="button" data-act="pickLike" data-id="' + id + '" aria-pressed="' + liked + '" aria-label="' + esc(l.title) + ' 도움 돼요, ' + n + '명">' +
+        I.like + '<span>도움 돼요</span><b>' + n + '</b></button>' + tools + '</div></li>';
+  }
+  function renderPicks(animate) {
+    var el = document.getElementById('picks'); if (!me || !el) return;
+    if (animate) flip(el, function () { el.innerHTML = picksHtml(); }); else el.innerHTML = picksHtml();
+  }
+  function paintLike(b, id, on) {
+    var n = likeCount(id), l = linkById(id);
+    b.setAttribute('aria-pressed', String(on));
+    b.setAttribute('aria-label', (l ? l.title : '') + ' 도움 돼요, ' + n + '명');
+    var c = b.querySelector('b'); if (c) c.textContent = n;
+    b.classList.remove('pop'); if (on && !reduced()) { void b.offsetWidth; b.classList.add('pop'); }
+  }
+  function pickDrawer() {
+    var f = ui.pform; if (!f.open) return '';
+    var cancel = '<button class="btn btn-o" type="button" data-act="drawerClose">취소</button>';
+    if (f.step !== 'detail') {
+      return drawerHtml('사이트 공유', 'pickFetch',
+        '<p class="hint">업무에 도움이 된 사이트를 동료들과 나눕니다. 공유한 사이트는 직원 모두에게 보입니다.</p>' +
+        '<div class="field"><label for="pk-url">사이트 주소</label><div class="row-in"><input class="in" id="pk-url" data-model="pform.raw" value="' + esc(f.raw) + '" placeholder="예: https://www.notion.so" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"' + (f.err ? ' aria-invalid="true" aria-describedby="pk-err"' : '') + '>' +
+        '<button class="btn btn-dark" type="submit">다음</button></div>' +
+        (f.err ? '<p class="err" id="pk-err" role="alert">' + esc(f.err) + '</p>' : '<span class="hint">https:// 없이 넣어도 됩니다.</span>') + '</div>', cancel);
+    }
+    var editing = !!f.editId;
+    var body = '<div class="preview">' + iconHtml(f.title || f.host, f.icon) + '<div><b id="pk-pv">' + esc(f.title.trim() || f.host) + '</b><span class="url">' + esc(f.url) + '</span></div>' +
+        (editing ? '' : '<button class="btn-t btn-sm" type="button" data-act="pickBack">주소 바꾸기</button>') + '</div>' +
+      '<div class="field"><label for="pk-title">사이트 이름</label><input class="in" id="pk-title" data-model="pform.title" value="' + esc(f.title) + '" maxlength="80"></div>' +
+      '<div class="field"><label for="pk-desc">어떤 점이 유익한가요?</label><textarea class="in" id="pk-desc" data-model="pform.desc" maxlength="200" rows="3" placeholder="예: 회의록을 자동으로 요약해 줘서 정리하는 시간이 줄었습니다">' + esc(f.desc) + '</textarea>' +
+        '<span class="hint">한두 문장이면 충분합니다. 동료가 열어 볼지 정할 때 가장 큰 도움이 됩니다.</span></div>' +
+      '<fieldset class="field"><legend>분류</legend><div class="tgs">' + PICK_CATS.map(function (c) { return tg('pickFormCat', c, c, f.cat === c); }).join('') + '</div></fieldset>' +
+      (f.err ? '<p class="err" role="alert">' + esc(f.err) + '</p>' : '');
+    return drawerHtml(editing ? '공유한 사이트 고치기' : '사이트 공유', 'pickSave', body,
+      cancel + '<button class="btn btn-p" type="submit"' + dis() + '>' + (ui.busy ? '<span class="spin" aria-hidden="true"></span>저장 중…' : editing ? '저장' : '공유하기') + '</button>');
+  }
+
   /* ---------- 화면: 관리 콘솔 ---------- */
   function viewAdmin(r) {
     var isA = me.role === 'admin', rows = myRows(), reqs = relevantRequests();
@@ -815,6 +938,7 @@
     if (/Failed to fetch|NetworkError|network/i.test(m)) return '서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 해 주세요.';
     if (/관리자가 최소 한 명/.test(m)) return '관리자가 최소 한 명은 있어야 합니다.';
     if (/duplicate key|already exists|23505/i.test(m + (e && e.code))) {
+      if (/links_url/i.test(m + (e && e.details))) return '이미 공유된 사이트입니다.';
       if (/services_url|url/i.test(m + (e && e.details))) return '이미 등록된 주소입니다.';
       if (/departments_pkey/i.test(m + (e && e.details))) return '이미 있는 부서입니다.';
       if (/members_pkey|email/i.test(m + (e && e.details))) return '이미 발급된 메일 주소입니다.';
@@ -833,9 +957,15 @@
       sb.from('access_requests').select('*').order('created_at'),
       sb.from('favorites').select('service_id'),
       C.SHOW_LOCKED === false ? Promise.resolve({ data: [] }) : sb.rpc('locked_services'),
-      sb.from('departments').select('*').order('sort').order('name')
+      sb.from('departments').select('*').order('sort').order('name'),
+      sb.from('links').select('*').order('created_at'),
+      sb.from('link_likes').select('link_id, email')
     ]).then(function (rs) {
-      var dep = rs.pop();
+      var likes = rs.pop(), links = rs.pop(), dep = rs.pop();
+      // upgrade-pick.sql(N2 픽 표)을 실행했는지
+      var miss = function (r) { return r.error && /PGRST205|42P01|links|link_likes/i.test(String(r.error.code) + ' ' + r.error.message); };
+      if (miss(links) || miss(likes)) { data.links = []; data.likes = []; data.pickMissing = true; }
+      else { unwrap(links); unwrap(likes); data.links = links.data || []; data.likes = likes.data || []; data.pickMissing = false; }
       rs.forEach(unwrap);
       if (dep.error && /PGRST205|42P01|departments/i.test(String(dep.error.code) + ' ' + dep.error.message)) { data.departments = []; data.deptMissing = true; }
       else { unwrap(dep); data.departments = dep.data || []; data.deptMissing = false; }
@@ -931,6 +1061,7 @@
     img.src = src;
   }
 
+  var likeBusy = {};
   /* ---------- 동작 ---------- */
   function svcCanEdit(s) { return !!s && (me.role === 'admin' || (me.role === 'maker' && s.owner_email === me.email)); }
   var ACT = {
@@ -946,8 +1077,8 @@
     drawerClose: function () {
       var d = $app.querySelector('.drw');
       var finish = function () {
-        if (ui.issueOpen) { ui.issueOpen = false; ui.issue = blankIssue(); } else ui.form = blankForm();
-        render(); var b = $app.querySelector('[data-act="formOpen"],[data-act="issueOpen"]'); if (b) b.focus();
+        if (ui.issueOpen) { ui.issueOpen = false; ui.issue = blankIssue(); } else if (ui.pform.open) ui.pform = blankPick(); else ui.form = blankForm();
+        render(); var b = $app.querySelector('[data-act="formOpen"],[data-act="issueOpen"],[data-act="pickOpen"]'); if (b) b.focus();
       };
       if (!d || reduced()) return finish();
       if (d.classList.contains('closing')) return;
@@ -955,6 +1086,52 @@
     },
     issueOpen: function () { ui.issue = blankIssue(); ui.issueOpen = true; ui.flash = null; render(); focusId('iu-email'); },
     issueRole: function (el) { ui.issue.role = el.dataset.v; render(); },
+    pickOpen: function () { ui.pform = blankPick(); ui.pform.open = true; ui.flash = null; ui.pdel = null; render(); focusId('pk-url'); },
+    pickBack: function () { var raw = ui.pform.raw, cat = ui.pform.cat; ui.pform = blankPick(); ui.pform.open = true; ui.pform.raw = raw; ui.pform.cat = cat; render(); focusId('pk-url'); },
+    pickFormCat: function (el) { ui.pform.cat = el.dataset.v; render(); },
+    pickEdit: function (el) {
+      var l = linkById(el.dataset.id); if (!l || !canEditLink(l)) return;
+      ui.pform = { open: true, step: 'detail', raw: '', err: '', url: l.url, host: hostOf(l.url), icon: l.icon || '', title: l.title, desc: l.description || '', cat: l.category || PICK_CATS[0], editId: l.id };
+      ui.pdel = null; ui.flash = null; render(); focusId('pk-title');
+    },
+    pickDelAsk: function (el) { ui.pdel = el.dataset.id; renderPicks(false); var b = $app.querySelector('[data-act="pickDelYes"]'); if (b) b.focus(); },
+    pickDelNo: function () { var id = ui.pdel; ui.pdel = null; renderPicks(false); var b = $app.querySelector('[data-act="pickDelAsk"][data-id="' + cssEsc(id || '') + '"]'); if (b) b.focus(); },
+    pickDelYes: function (el) {
+      var l = linkById(el.dataset.id); if (!l) return;
+      ui.pdel = null;
+      run(function () { return sb.from('links').delete().eq('id', l.id); }, '‘' + l.title + '’ 사이트를 N2 픽에서 지웠습니다.');
+    },
+    pickCat: function (el) {
+      if (ui.pcat === el.dataset.v) return;
+      ui.pcat = el.dataset.v;
+      $app.querySelectorAll('#pcats .tab').forEach(function (c) { c.setAttribute('aria-pressed', String(c.dataset.v === ui.pcat)); });
+      placeInd(document.getElementById('pcats')); renderPicks(true);
+    },
+    pickSort: function (el) {
+      if (ui.psort === el.dataset.v) return;
+      ui.psort = el.dataset.v;
+      $app.querySelectorAll('[data-act="pickSort"]').forEach(function (c) { c.setAttribute('aria-pressed', String(c.dataset.v === ui.psort)); });
+      renderPicks(true);
+    },
+    pickClearQ: function () {
+      ui.pq = ''; var q = document.getElementById('pick-search'); if (q) q.value = '';
+      var c = $app.querySelector('[data-act="pickClearQ"].clr'); if (c) c.hidden = true;
+      renderPicks(true); if (q) q.focus();
+    },
+    // 도움 돼요: 화면을 먼저 바꾸고 저장은 뒤에서 합니다. 실패하면 되돌립니다. 숫자가 바뀌어도 줄 순서는 그대로 둡니다.
+    pickLike: function (el) {
+      var id = el.dataset.id; if (likeBusy[id]) return;
+      var had = likedByMe(id), mineRow = function (x) { return x.link_id === id && x.email === me.email; };
+      likeBusy[id] = true;
+      data.likes = had ? data.likes.filter(function (x) { return !mineRow(x); }) : data.likes.concat([{ link_id: id, email: me.email }]);
+      paintLike(el, id, !had);
+      var q = had ? sb.from('link_likes').delete().eq('link_id', id).eq('email', me.email) : sb.from('link_likes').insert({ link_id: id, email: me.email });
+      q.then(unwrap).catch(function (e) {
+        data.likes = had ? data.likes.concat([{ link_id: id, email: me.email }]) : data.likes.filter(function (x) { return !mineRow(x); });
+        var b = $app.querySelector('.like[data-id="' + cssEsc(id) + '"]'); if (b) paintLike(b, id, had);
+        flash('도움 돼요를 저장하지 못했습니다. ' + errMsg(e), true); showToast();
+      }).then(function () { likeBusy[id] = false; });
+    },
     logout: function () { ui.busy = true; render(); signOutWith(''); },
     changeEmail: function () { ui.step = 'email'; ui.loginErr = ''; ui.loginNote = ''; render(); focusId('lg-email'); },
     resend: function () {
@@ -1142,6 +1319,28 @@
   }
 
   var SUBMIT = {
+    // N2 픽: 주소 확인 → 이름·추천 이유·분류
+    pickFetch: function () {
+      var f = ui.pform, r = parseUrl(f.raw);
+      if (r.err) { f.err = r.err; render(); focusId('pk-url'); return; }
+      // http/https, www 유무, 끝의 / 차이는 같은 사이트로 봅니다.
+      var key = function (u) { return String(u).toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/+$/, ''); };
+      var dup = data.links.filter(function (l) { return key(l.url) === key(r.url); })[0];
+      if (dup) { f.err = '이미 공유된 사이트입니다. 목록에서 ‘' + dup.title + '’ 항목을 확인하세요.'; render(); focusId('pk-url'); return; }
+      var icon = ''; try { var u = new URL(r.url); if (u.protocol === 'https:') icon = u.origin + '/favicon.ico'; } catch (e) {}
+      ui.pform = { open: true, step: 'detail', raw: f.raw, err: '', url: r.url, host: r.host, icon: icon, title: guessTitle(r.host), desc: '', cat: f.cat || PICK_CATS[0], editId: null };
+      render(); focusId('pk-title');
+    },
+    pickSave: function () {
+      var f = ui.pform, title = f.title.trim(), desc = f.desc.trim();
+      if (!title) { f.err = '사이트 이름을 입력하세요.'; render(); focusId('pk-title'); return; }
+      if (!desc) { f.err = '어떤 점이 유익한지 한 줄 적어 주세요.'; render(); focusId('pk-desc'); return; }
+      f.err = '';
+      var row = { title: title, description: desc, category: f.cat };
+      if (f.editId) return run(function () { return sb.from('links').update(row).eq('id', f.editId); }, '‘' + title + '’ 사이트 정보를 고쳤습니다.', function () { ui.pform = blankPick(); });
+      row.url = f.url; row.icon = f.icon; row.created_by = me.email;
+      run(function () { return sb.from('links').insert(row); }, 'N2 픽에 ‘' + title + '’ 사이트를 공유했습니다.', function () { ui.pform = blankPick(); ui.psort = 'new'; ui.pq = ''; ui.pcat = '전체'; });
+    },
     sendCode: function (form) {
       var email = form.elements.email.value.trim().toLowerCase();
       LOCAL.set(KEEP_KEY, form.elements.keep.checked ? '1' : '0');
@@ -1254,6 +1453,12 @@
       hot = ui.q.trim() ? firstRowId() : null; placeCursor(true);
       return;
     }
+    if (el.id === 'pick-search') {
+      ui.pq = el.value;
+      var cq = $app.querySelector('[data-act="pickClearQ"].clr'); if (cq) cq.hidden = !ui.pq;
+      renderPicks(true);
+      return;
+    }
     if (el.id === 'lg-email') {
       ui.email = el.value;
       var pm = document.getElementById('pmail'), t = el.value.trim();
@@ -1265,6 +1470,9 @@
     if (p.length === 2) ui[p[0]][p[1]] = el.value; else ui[p[0]] = el.value;
     if (m === 'form.name') {
       var pv = document.getElementById('pv-name'); if (pv) pv.textContent = el.value.trim() || '이름 없음';
+    }
+    if (m === 'pform.title') {
+      var kp = document.getElementById('pk-pv'); if (kp) kp.textContent = el.value.trim() || ui.pform.host;
     }
   });
   $app.addEventListener('change', function (e) {
@@ -1292,6 +1500,7 @@
       if (mn && !mn.hidden) { closeMenu(true); return; }
       if ($app.querySelector('.drw')) { ACT.drawerClose(); return; }
       if (t.id === 'svc-search' && ui.q) { ACT.clearQ(); return; }
+      if (t.id === 'pick-search' && ui.pq) { ACT.pickClearQ(); return; }
       var ps = document.getElementById('pass'); if (ps && ps.classList.contains('flipped')) { ACT.flipPass(ps); return; }
       return;
     }
@@ -1316,7 +1525,7 @@
     }
   });
   window.addEventListener('hashchange', function () {
-    ui.flash = null; ui.pendingDel = null; ui.pendingUserDel = null; ui.deptEdit = null; ui.deptDel = null; ui.deptErr = ''; ui.deptNew = '';
+    ui.flash = null; ui.pendingDel = null; ui.pendingUserDel = null; ui.pdel = null; ui.deptEdit = null; ui.deptDel = null; ui.deptErr = ''; ui.deptNew = '';
     render(); window.scrollTo(0, 0);
   });
 
