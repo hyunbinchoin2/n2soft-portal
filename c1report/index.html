@@ -1,0 +1,1587 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="same-origin">
+<title>싸이버원 관제 리포트 관리</title>
+<!--
+  싸이버원 관제 리포트 관리 페이지 (통합 포털 /c1report/)
+
+  - 포털 로그인(Supabase 세션)을 그대로 씁니다. 로그인 전이면 포털 로그인으로 보냈다가 이 페이지로 돌아옵니다.
+  - 데이터는 서버 함수 c1report만 거칩니다. 이 HTML에는 고객사 정보가 들어 있지 않습니다.
+  - 설정은 같은 폴더의 config.js (apiBase, ssoLoginUrl, demo). 운영에서는 demo: false
+  - demo가 false가 아니면 주소 뒤에 ?demo=1 을 붙여 예시 데이터로 볼 수 있습니다.
+  - API 명세: docs/c1report-api.md
+-->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono@5/400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono@5/600.css">
+<style>
+:root{
+  --plane:#F2F4F7; --surface:#FFFFFF; --ink:#172131; --ink-2:#556072; --ink-3:#8A93A3;
+  --line:#E3E7EC; --line-2:#CBD2DA; --wash:#F5F7F9;
+  --accent:#2350C8; --accent-ink:#1B3F9E; --accent-wash:#EDF1FC;
+  --series-1:#2350C8; --grid:#E9ECF0; --axis:#C3C9D1;
+  --good:#0AAC23; --good-ink:#006C10; --good-wash:#E7F5E9;
+  --warn:#FBB315; --warn-ink:#7A5200; --warn-wash:#FFF5DC;
+  --crit:#DC3C3D; --crit-ink:#B42318; --crit-wash:#FCECEC;
+  --font:'Pretendard Variable',Pretendard,-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif;
+  --mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--plane);color:var(--ink);font:14px/1.55 var(--font);-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+h1,h2,h3{margin:0;letter-spacing:-.02em}
+p{margin:0}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+.mono{font-family:var(--mono);font-size:.92em;letter-spacing:-.01em}
+.muted{color:var(--ink-2)}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* header */
+.top{background:var(--surface);border-bottom:1px solid var(--line)}
+.top-inner{max-width:1280px;margin:0 auto;padding:18px 28px 0}
+.top-row{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.top h1{font-size:20px;font-weight:700}
+.top .sub{color:var(--ink-2);font-size:13px;margin-top:2px}
+.top-side{display:flex;align-items:center;gap:14px}
+.to-portal{font-size:13px;font-weight:600;color:var(--ink-2);text-decoration:none;padding:6px 10px;border:1px solid var(--line);border-radius:8px;white-space:nowrap}
+.to-portal:hover{color:var(--ink);border-color:var(--line-2)}
+.who{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--ink-2);white-space:nowrap}
+.who b{color:var(--ink);font-weight:600}
+.avatar{width:30px;height:30px;border-radius:50%;background:var(--ink);color:#fff;display:grid;place-items:center;font-weight:600;font-size:13px}
+.tabs{display:flex;gap:2px;margin-top:12px;overflow-x:auto;scrollbar-width:none}
+.tab{appearance:none;background:none;border:0;border-bottom:2px solid transparent;padding:10px 14px 11px;font-weight:600;color:var(--ink-2);cursor:pointer;white-space:nowrap}
+.tab:hover{color:var(--ink)}
+.tab[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--accent)}
+.tab .badge{display:inline-block;min-width:18px;margin-left:6px;padding:0 6px;border-radius:9px;background:var(--crit);color:#fff;font-size:11.5px;line-height:18px;text-align:center}
+.demo{background:var(--warn-wash);color:var(--warn-ink);border-bottom:1px solid #F2DCA2;font-size:13px}
+.demo div{max-width:1280px;margin:0 auto;padding:8px 28px;display:flex;gap:8px;align-items:center}
+main{max-width:1280px;margin:0 auto;padding:24px 28px 72px}
+.view{display:grid;gap:20px}
+.fatal{padding:40px;text-align:center}
+
+/* controls */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 14px;border-radius:8px;border:1px solid var(--line-2);background:var(--surface);font-weight:600;cursor:pointer;white-space:nowrap;text-decoration:none;color:var(--ink)}
+.btn:hover{background:var(--wash)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover{background:var(--accent-ink)}
+.btn.danger{background:var(--crit-ink);border-color:var(--crit-ink);color:#fff}
+.btn.quiet{border-color:transparent;background:transparent;color:var(--ink-2)}
+.btn.quiet:hover{background:var(--wash);color:var(--ink)}
+.btn.small{height:30px;padding:0 10px;font-size:13px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn svg{flex:none}
+.field{display:grid;gap:6px}
+.field>label,.field>.lbl{font-size:13px;font-weight:600}
+.field .help{font-size:12.5px;color:var(--ink-2)}
+.field .err{font-size:12.5px;color:var(--crit-ink);font-weight:500}
+.input,select.input,textarea.input{height:36px;border:1px solid var(--line-2);border-radius:8px;padding:0 10px;background:var(--surface);min-width:0}
+textarea.input{height:auto;padding:8px 10px;resize:vertical;line-height:1.5}
+.input[aria-invalid="true"]{border-color:var(--crit)}
+.input:focus{outline:2px solid var(--accent);outline-offset:-1px}
+.check{display:flex;gap:8px;align-items:flex-start;font-size:14px}
+.check input{width:16px;height:16px;margin-top:3px;accent-color:var(--accent)}
+
+/* status chips */
+.st{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;font-weight:600;padding:2px 8px 2px 6px;border-radius:999px;white-space:nowrap;line-height:1.5}
+.st svg{width:12px;height:12px}
+.st.good{background:var(--good-wash);color:var(--good-ink)}
+.st.warn{background:var(--warn-wash);color:var(--warn-ink)}
+.st.crit{background:var(--crit-wash);color:var(--crit-ink)}
+.st.mute{background:#EEF0F3;color:var(--ink-2)}
+.st.info{background:var(--accent-wash);color:var(--accent-ink)}
+.tag{display:inline-block;font-size:12px;font-weight:600;color:var(--ink-2);border:1px solid var(--line-2);border-radius:6px;padding:0 6px;line-height:20px;white-space:nowrap}
+.ipchip{display:inline-block;font-family:var(--mono);font-size:12.5px;background:#EFF2F5;color:var(--ink);border-radius:6px;padding:1px 7px;margin:0 4px 4px 0;border:0;white-space:nowrap}
+button.ipchip{cursor:pointer}
+button.ipchip:hover{background:var(--accent-wash);color:var(--accent-ink)}
+
+/* panels & tables */
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;min-width:0}
+.panel-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:18px 22px 14px}
+.panel-head h2{font-size:16px;font-weight:700}
+.panel-head h3{font-size:15px;font-weight:700}
+.panel-head .spacer{flex:1}
+.panel-head .count{color:var(--ink-2);font-weight:500;margin-left:4px}
+.panel-body{padding:0 22px 22px}
+.scroll-x{overflow-x:auto;position:relative}
+.scroll-x>.grid.wide{min-width:760px}
+table.grid{width:100%;border-collapse:collapse}
+.grid th{font-size:12.5px;color:var(--ink-2);font-weight:600;text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);border-top:1px solid var(--line);background:var(--wash);white-space:nowrap}
+.grid td{padding:12px;border-bottom:1px solid var(--line);vertical-align:top}
+.grid th:first-child,.grid td:first-child{padding-left:22px}
+.grid th:last-child,.grid td:last-child{padding-right:22px}
+.grid tr:last-child td{border-bottom:0}
+.grid .num{text-align:right}
+.grid tbody tr.clickable{cursor:pointer}
+.grid tbody tr.clickable:hover td{background:#F8F9FB}
+.grid .name{font-weight:600}
+.grid .sub{font-size:12.5px;color:var(--ink-2);margin-top:2px}
+.empty{padding:28px 22px;color:var(--ink-2);text-align:center}
+.pager{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:12px 22px;border-top:1px solid var(--line);font-size:13px;color:var(--ink-2)}
+
+/* lookup: the one bold element */
+.lookup{padding:26px 30px 28px}
+.lookup>label{display:block;font-size:16px;font-weight:700}
+.lookup .hint{color:var(--ink-2);font-size:13px;margin:2px 0 16px}
+.lookup-input{width:min(440px,100%);height:58px;font-family:var(--mono);font-size:24px;letter-spacing:-.01em;padding:0 16px;border:1px solid var(--line-2);border-radius:10px;background:var(--surface)}
+.lookup-input:focus{outline:2px solid var(--accent);outline-offset:-1px}
+.route-wrap{margin-top:22px;min-height:76px}
+.route{display:grid;grid-template-columns:auto minmax(56px,1fr) minmax(0,auto);align-items:center;gap:20px}
+.route-ip{font-family:var(--mono);font-size:22px;font-weight:600}
+.wire{height:2px;background:var(--accent);position:relative;margin-right:10px}
+.wire::after{content:"";position:absolute;right:-10px;top:-5px;border-left:11px solid var(--accent);border-top:6px solid transparent;border-bottom:6px solid transparent}
+.wire.broken{background:linear-gradient(90deg,var(--crit) 0 44%,transparent 44% 56%,var(--crit) 56% 100%)}
+.wire.broken::after{content:"";right:auto;left:50%;top:-8px;width:2px;height:18px;border:0;background:var(--crit);transform:translateX(-50%) rotate(35deg)}
+.dest{min-width:0}
+.dest-name{font-size:30px;font-weight:700;letter-spacing:-.03em;line-height:1.2}
+.dest-name.none{color:var(--crit-ink)}
+.dest-name.off{color:var(--ink-2)}
+.dest-meta{color:var(--ink-2);font-size:13px;margin-top:6px;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
+.dest .btn{margin-top:12px}
+.recent{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.recent .muted{font-size:13px;margin-right:4px}
+.lookup-msg{color:var(--crit-ink);font-size:14px}
+
+.held{border-color:#EFC7C7}
+.held .panel-head{padding-bottom:6px}
+.held .panel-head p{flex-basis:100%;color:var(--ink-2);font-size:13px}
+.ico-crit{color:var(--crit)}
+
+/* stats */
+.filters{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:flex-end}
+.filters .field{min-width:130px}
+.filters .push{margin-left:auto}
+.kpis{display:grid;grid-template-columns:1.5fr 1fr 1fr 1fr;background:var(--surface);border:1px solid var(--line);border-radius:12px}
+.kpi{padding:20px 22px;border-left:1px solid var(--line);min-width:0}
+.kpi:first-child{border-left:0}
+.kpi .label{font-size:13px;color:var(--ink-2);font-weight:500}
+.kpi .value{font-size:30px;font-weight:700;letter-spacing:-.02em;line-height:1.25;margin-top:4px}
+.kpi.hero .value{font-size:52px;line-height:1.05;margin-top:6px}
+.kpi .foot{font-size:12.5px;color:var(--ink-2);margin-top:6px}
+.delta{font-weight:600}
+.delta.bad{color:var(--crit-ink)}
+.delta.good{color:var(--good-ink)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.chart-host{padding:4px 22px 18px;min-height:120px;position:relative}
+.chart-host svg{display:block;overflow:visible}
+.tick{font-size:11.5px;fill:var(--ink-2);font-variant-numeric:tabular-nums}
+.vlabel{font-size:12px;font-weight:600;fill:var(--ink);font-variant-numeric:tabular-nums}
+.col{fill:var(--series-1);transition:opacity .12s}
+.col.dim{opacity:.35}
+.hit{outline:none;cursor:default}
+.hit:focus-visible{stroke:var(--accent);stroke-width:2}
+.loading{opacity:.5;transition:opacity .15s}
+ol.bars{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.bars li{display:grid;grid-template-columns:minmax(92px,32%) 1fr;align-items:center;gap:12px;font-size:13px;border-radius:6px;padding:2px 4px}
+.bars li:hover,.bars li:focus-visible{background:var(--wash)}
+.bars .bl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bars .track{display:flex;align-items:center;gap:8px;min-width:0}
+.bars .fill{height:14px;border-radius:0 4px 4px 0;background:var(--series-1);width:calc((100% - 52px) * var(--p));min-width:2px}
+.bars .bv{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bars-more{font-size:12.5px;color:var(--ink-2);margin-top:10px}
+
+/* mails */
+.cchips{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;scrollbar-width:thin}
+.cchip{border:1px solid var(--line-2);border-radius:999px;padding:5px 12px;background:var(--surface);white-space:nowrap;cursor:pointer;font-weight:600;font-size:13px}
+.cchip span{color:var(--ink-2);font-weight:500;margin-left:4px;font-variant-numeric:tabular-nums}
+.cchip[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:#fff}
+.cchip[aria-pressed="true"] span{color:#C9D0DA}
+.cchip.held-chip{border-color:#EFC7C7}
+.mail-layout{display:grid;grid-template-columns:minmax(330px,410px) minmax(0,1fr);gap:20px;align-items:start}
+.mail-list{max-height:calc(100vh - 150px);min-height:420px;overflow:auto;border-top:1px solid var(--line)}
+.mail-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 10px;width:100%;padding:12px 18px;border:0;border-bottom:1px solid var(--line);background:none;text-align:left;cursor:pointer}
+.mail-item:hover{background:#F8F9FB}
+.mail-item[aria-current="true"]{background:var(--accent-wash);box-shadow:inset 3px 0 0 var(--accent)}
+.mail-item .who-line{display:flex;gap:6px;align-items:center;min-width:0;font-weight:600}
+.mail-item .who-line b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.mail-item time{font-size:12.5px;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.mail-item .subj{grid-column:1/-1;font-size:13px;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mail-item .meta{grid-column:1/-1;display:flex;gap:6px;align-items:center;font-size:12.5px;color:var(--ink-2);min-width:0}
+.mail-item .meta .rcpt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.viewer{min-height:520px}
+.viewer-head{padding:20px 24px 16px;border-bottom:1px solid var(--line)}
+.viewer-head h2{font-size:18px;font-weight:700;line-height:1.4}
+.viewer-back{display:none;margin-bottom:12px}
+dl.meta{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 16px;margin:14px 0 0;font-size:13px}
+dl.meta dt{color:var(--ink-2)}
+dl.meta dd{margin:0;overflow-wrap:anywhere}
+.viewer-tools{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.notice{margin-top:14px;padding:10px 12px;border-radius:8px;font-size:13px;display:flex;gap:8px;align-items:flex-start}
+.notice.crit{background:var(--crit-wash);color:var(--crit-ink)}
+.notice.warn{background:var(--warn-wash);color:var(--warn-ink)}
+.notice.info{background:var(--accent-wash);color:var(--accent-ink)}
+.notice svg{flex:none;margin-top:2px}
+.frame-wrap{background:var(--plane);border-radius:0 0 12px 12px}
+.frame-wrap iframe{display:block;width:100%;height:640px;border:0;background:var(--plane);border-radius:0 0 12px 12px}
+.viewer-empty{display:grid;place-items:center;min-height:520px;color:var(--ink-2);text-align:center;padding:24px}
+.src-label{padding:10px 24px;font-size:12.5px;color:var(--ink-2);border-bottom:1px solid var(--line);background:var(--wash)}
+
+/* dialogs & drawer */
+dialog{border:0;border-radius:14px;padding:0;width:min(640px,calc(100vw - 24px));max-height:calc(100vh - 32px);color:var(--ink);box-shadow:0 24px 64px rgba(23,33,49,.28)}
+dialog::backdrop{background:rgba(23,33,49,.42)}
+.dlg-head{padding:22px 24px 6px}
+.dlg-head h2{font-size:18px;font-weight:700}
+.dlg-head p{color:var(--ink-2);font-size:13px;margin-top:4px}
+.dlg-body{padding:16px 24px;display:grid;gap:16px}
+.dlg-foot{padding:14px 24px 20px;display:flex;justify-content:flex-end;gap:8px;border-top:1px solid var(--line)}
+.dlg-cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.rule-list{display:flex;flex-direction:column;gap:4px;font-size:12.5px}
+.rule-list .ok{color:var(--ink-2)}
+.rule-list .bad{color:var(--crit-ink);font-weight:500}
+.rule-list .mono{color:var(--ink)}
+.confirm-body{font-size:14px;line-height:1.65}
+.confirm-body ul{margin:8px 0 0;padding-left:18px}
+.drawer{position:fixed;inset:0 0 0 auto;width:min(540px,100vw);background:var(--surface);border-left:1px solid var(--line);z-index:40;overflow:auto;box-shadow:-16px 0 40px rgba(23,33,49,.12);display:none}
+.drawer.open{display:block;animation:slidein .2s ease}
+@keyframes slidein{from{transform:translateX(40px);opacity:0}to{transform:none;opacity:1}}
+.drawer-head{position:sticky;top:0;background:var(--surface);padding:18px 22px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:flex-start;justify-content:space-between}
+.drawer-head h2{font-size:17px;font-weight:700;line-height:1.4}
+.drawer dl{display:grid;grid-template-columns:112px minmax(0,1fr);margin:0;padding:8px 22px 28px}
+.drawer dt,.drawer dd{padding:10px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+.drawer dt{color:var(--ink-2)}
+.drawer dd{margin:0;overflow-wrap:anywhere}
+.drawer pre{margin:0;white-space:pre-wrap;font-family:var(--mono);font-size:12px;background:var(--wash);padding:10px;border-radius:8px}
+.scrim{position:fixed;inset:0;background:rgba(23,33,49,.25);z-index:39}
+.tip{position:fixed;z-index:60;pointer-events:none;background:var(--ink);color:#fff;padding:7px 10px;border-radius:8px;font-size:12.5px;transform:translate(-50%,calc(-100% - 10px));white-space:nowrap;box-shadow:0 6px 18px rgba(23,33,49,.25)}
+.tip strong{display:block;font-size:15px;font-variant-numeric:tabular-nums}
+.tip span{color:#C9D0DA}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:70;background:var(--ink);color:#fff;padding:11px 16px;border-radius:10px;font-size:14px;box-shadow:0 10px 30px rgba(23,33,49,.3);max-width:calc(100vw - 32px)}
+.toast.crit{background:var(--crit-ink)}
+
+@media (max-width:1080px){
+  .mail-layout{grid-template-columns:minmax(0,1fr)}
+  .viewer{position:fixed;inset:0;z-index:45;border-radius:0;overflow:auto;border:0}
+  .viewer:not(.open){display:none}
+  .viewer-back{display:inline-flex}
+  .mail-list{max-height:none}
+}
+@media (max-width:900px){
+  .two{grid-template-columns:1fr}
+  .kpis{grid-template-columns:1fr 1fr}
+  .kpi:nth-child(3){border-left:0}
+  .kpi:nth-child(n+3){border-top:1px solid var(--line)}
+  .kpi.hero .value{font-size:44px}
+}
+@media (max-width:640px){
+  .top-inner,main{padding-left:16px;padding-right:16px}
+  .demo div{padding-left:16px;padding-right:16px}
+  .top-row{flex-direction:column}
+  .lookup{padding:20px}
+  .route{grid-template-columns:1fr;gap:10px}
+  .wire{width:2px;height:28px;margin:0 0 6px 18px}
+  .wire::after{right:-5px;top:auto;bottom:-10px;border-left:6px solid transparent;border-right:6px solid transparent;border-top:11px solid var(--accent);border-bottom:0}
+  .wire.broken{background:linear-gradient(180deg,var(--crit) 0 40%,transparent 40% 60%,var(--crit) 60% 100%)}
+  .wire.broken::after{left:-8px;top:50%;bottom:auto;width:18px;height:2px;border:0;transform:translateY(-50%) rotate(-35deg)}
+  .dest-name{font-size:24px}
+  .dlg-cols{grid-template-columns:1fr}
+  .grid th:first-child,.grid td:first-child{padding-left:16px}
+  .panel-head,.panel-body{padding-left:16px;padding-right:16px}
+  .chart-host{padding-left:12px;padding-right:12px}
+  .filters .field{min-width:calc(50% - 6px);flex:1}
+  .filters .push{margin-left:0}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+@media print{.top,.demo,.tabs{display:none}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="top-row">
+      <div>
+        <h1>싸이버원 관제 리포트</h1>
+        <p class="sub">목적지 IP로 고객사를 찾아 침해 탐지 내용을 통보하고, 월별 통계와 보고서를 관리합니다.</p>
+      </div>
+      <div class="top-side"><a class="to-portal" href="../">통합 포털</a><div class="who" id="who" aria-live="polite"></div></div>
+    </div>
+    <nav class="tabs" role="tablist" aria-label="화면">
+      <button class="tab" role="tab" id="tab-mapping" aria-controls="view-mapping" data-view="mapping">고객사 IP 매칭<span class="badge" id="heldBadge" hidden></span></button>
+      <button class="tab" role="tab" id="tab-stats" aria-controls="view-stats" data-view="stats">통계</button>
+      <button class="tab" role="tab" id="tab-mails" aria-controls="view-mails" data-view="mails">발송 내역</button>
+    </nav>
+  </div>
+</header>
+<div class="demo" id="demoBanner" hidden><div></div></div>
+
+<main>
+  <section class="view" id="view-mapping" role="tabpanel" aria-labelledby="tab-mapping" hidden></section>
+  <section class="view" id="view-stats" role="tabpanel" aria-labelledby="tab-stats" hidden></section>
+  <section class="view" id="view-mails" role="tabpanel" aria-labelledby="tab-mails" hidden></section>
+</main>
+
+<!-- 고객사 등록/수정 -->
+<dialog id="dlgCustomer" aria-labelledby="custTitle">
+  <form id="custForm" method="dialog" novalidate>
+    <div class="dlg-head">
+      <h2 id="custTitle">고객사 등록</h2>
+      <p>싸이버원 보고서의 목적지 IP가 여기 적은 IP나 대역에 들어오면, 그 이벤트를 이 고객사로 통보해요.</p>
+    </div>
+    <div class="dlg-body">
+      <input type="hidden" name="id">
+      <div class="field">
+        <label for="f-name">고객사명</label>
+        <input class="input" id="f-name" name="name" maxlength="60" autocomplete="off">
+        <div class="err" data-err="name"></div>
+      </div>
+      <div class="field">
+        <label for="f-ips">목적지 IP</label>
+        <textarea class="input mono" id="f-ips" name="ips" rows="4" placeholder="203.0.113.10&#10;203.0.113.32/29&#10;198.51.100.20-198.51.100.29" spellcheck="false"></textarea>
+        <div class="help">한 줄에 하나씩 적어주세요. IP 하나, 대역(CIDR), 범위(시작-끝)를 쓸 수 있어요.</div>
+        <div class="rule-list" id="ruleList" aria-live="polite"></div>
+        <div class="err" data-err="ips"></div>
+      </div>
+      <div class="field">
+        <label for="f-hosts">참고 호스트 <span class="muted">(선택)</span></label>
+        <input class="input mono" id="f-hosts" name="hosts" placeholder="www.example.co.kr, loan.example.co.kr" spellcheck="false">
+        <div class="help">보고서의 호스트 항목과 맞춰볼 때 써요. 고객사를 정하는 기준은 목적지 IP예요.</div>
+      </div>
+      <div class="field">
+        <label for="f-to">이벤트 통보 받는 사람</label>
+        <input class="input" id="f-to" name="to" placeholder="security@example.co.kr" autocomplete="off">
+        <div class="help">여러 명이면 쉼표로 구분해요.</div>
+        <div class="err" data-err="to"></div>
+      </div>
+      <div class="dlg-cols">
+        <div class="field">
+          <label for="f-cc">참조 <span class="muted">(선택)</span></label>
+          <input class="input" id="f-cc" name="cc" autocomplete="off">
+          <div class="err" data-err="cc"></div>
+        </div>
+        <div class="field">
+          <label for="f-report">월간 보고서 받는 사람 <span class="muted">(선택)</span></label>
+          <input class="input" id="f-report" name="reportTo" placeholder="비우면 통보 받는 사람에게 보내요" autocomplete="off">
+          <div class="err" data-err="reportTo"></div>
+        </div>
+      </div>
+      <div class="field">
+        <label for="f-memo">메모 <span class="muted">(선택)</span></label>
+        <input class="input" id="f-memo" name="memo" maxlength="200" autocomplete="off">
+      </div>
+      <label class="check"><input type="checkbox" name="active" checked> <span>사용<br><span class="muted" style="font-size:12.5px">끄면 이 고객사로 가는 통보와 보고서를 보내지 않고 보류해요.</span></span></label>
+    </div>
+    <div class="dlg-foot">
+      <button type="button" class="btn" data-close>취소</button>
+      <button type="submit" class="btn primary" id="custSubmit">고객사 등록</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- 확인 -->
+<dialog id="dlgConfirm" aria-labelledby="confirmTitle">
+  <div class="dlg-head"><h2 id="confirmTitle"></h2></div>
+  <div class="dlg-body confirm-body" id="confirmBody"></div>
+  <div class="dlg-foot">
+    <button type="button" class="btn" id="confirmCancel">취소</button>
+    <button type="button" class="btn primary" id="confirmOk"></button>
+  </div>
+</dialog>
+
+<!-- 월간 보고서 만들기 -->
+<dialog id="dlgMonthly" aria-labelledby="monthlyTitle">
+  <form id="monthlyForm" method="dialog">
+    <div class="dlg-head">
+      <h2 id="monthlyTitle">월간 보고서 만들기</h2>
+      <p>고른 달의 이벤트로 보고서를 만들어 미리 보여줘요. 확인한 뒤에 보낼 수 있어요.</p>
+    </div>
+    <div class="dlg-body dlg-cols">
+      <div class="field"><label for="m-cust">고객사</label><select class="input" id="m-cust" name="customerId"></select></div>
+      <div class="field"><label for="m-month">대상 월</label><select class="input" id="m-month" name="month"></select></div>
+    </div>
+    <div class="dlg-foot">
+      <button type="button" class="btn" data-close>취소</button>
+      <button type="submit" class="btn primary">미리 보기</button>
+    </div>
+  </form>
+</dialog>
+
+<aside class="drawer" id="drawer" aria-labelledby="drawerTitle" aria-hidden="true" tabindex="-1"></aside>
+<div class="scrim" id="scrim" hidden></div>
+<div class="tip" id="tip" role="status" hidden></div>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<!-- 포털 로그인 모듈(포털과 같은 버전)과 포털 설정(Supabase 주소·공개 키) -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
+<script src="../config.js"></script>
+<!-- 이 페이지 설정: apiBase, ssoLoginUrl, demo -->
+<script src="config.js"></script>
+<script>
+'use strict';
+const CONFIG = Object.assign({
+  apiBase: '/functions/v1/c1report',
+  ssoLoginUrl: '../?next={returnUrl}',
+  demo: 'auto',
+  pageSize: 30
+}, window.C1_REPORT_CONFIG || {});
+
+/* ───────── 포털 로그인 ─────────
+   포털(index.html)과 같은 Supabase 세션을 씁니다. '로그인 상태 유지'를 골랐으면 localStorage,
+   아니면 sessionStorage에 있습니다(포털과 같은 규칙). 토큰은 API 요청 헤더로만 보냅니다. */
+const PORTAL = window.PORTAL_CONFIG || {};
+const SB_URL = String(PORTAL.SUPABASE_URL || '').replace(/\/+$/, '');
+const SB_KEY = String(PORTAL.SUPABASE_KEY || '');
+// apiBase가 /functions/로 시작하면 포털 config.js의 Supabase 주소 뒤에 붙입니다.
+const apiUrl = path => (/^\/functions\//.test(CONFIG.apiBase) ? SB_URL + CONFIG.apiBase : CONFIG.apiBase) + path;
+const authStorage = {
+  getItem(k) { try { const v = sessionStorage.getItem(k); return v !== null ? v : localStorage.getItem(k); } catch (e) { return null; } },
+  setItem(k, v) { try { if (localStorage.getItem('n2portal:keep') === '1') { localStorage.setItem(k, v); sessionStorage.removeItem(k); } else { sessionStorage.setItem(k, v); localStorage.removeItem(k); } } catch (e) {} },
+  removeItem(k) { try { localStorage.removeItem(k); sessionStorage.removeItem(k); } catch (e) {} }
+};
+let sbClient = null;
+function portalAuth() {
+  if (!sbClient && window.supabase && SB_URL && SB_KEY && !/YOUR-/.test(SB_URL + SB_KEY)) {
+    sbClient = window.supabase.createClient(SB_URL, SB_KEY, { auth: { storage: authStorage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
+  }
+  return sbClient;
+}
+async function accessToken(refresh) {
+  const c = portalAuth();
+  if (!c) return null;
+  try {
+    const r = refresh ? await c.auth.refreshSession() : await c.auth.getSession();
+    return (r && r.data && r.data.session && r.data.session.access_token) || null;
+  } catch (e) { return null; }
+}
+
+/* ───────── helpers ───────── */
+const $ = (sel, root = document) => root.querySelector(sel);
+function put(el, ...kids) { el.replaceChildren(...kids.flat(Infinity).filter(k => k != null && k !== false)); return el; }
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  if (props) for (const [k, v] of Object.entries(props)) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'text') el.textContent = v;
+    else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
+    else if (k === 'style' && typeof v === 'object') { for (const [sk, sv] of Object.entries(v)) { if (sk.startsWith('--')) el.style.setProperty(sk, sv); else el.style[sk] = sv; } }
+    else if (v === true) el.setAttribute(k, '');
+    else el.setAttribute(k, v);
+  }
+  for (const c of kids.flat(Infinity)) {
+    if (c == null || c === false) continue;
+    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return el;
+}
+const SVGNS = 'http://www.w3.org/2000/svg';
+function s(tag, attrs, ...kids) {
+  const el = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) if (v != null) el.setAttribute(k, v);
+  for (const c of kids.flat()) if (c != null) el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return el;
+}
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const nf = new Intl.NumberFormat('ko-KR');
+const fmtN = n => nf.format(n);
+const pad = n => String(n).padStart(2, '0');
+const nowStr = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
+const fmtDT = str => str ? str.slice(0, 16) : '-';
+const ymOf = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+const curYM = () => ymOf(new Date());
+const ymAdd = (ym, n) => { const [y, m] = ym.split('-').map(Number); return ymOf(new Date(y, m - 1 + n, 1)); };
+const ymRange = (a, b) => { const out = []; for (let c = a; c <= b; c = ymAdd(c, 1)) out.push(c); return out; };
+const ymLabel = ym => `${ym.slice(0, 4)}년 ${Number(ym.slice(5))}월`;
+const ymShort = ym => `${Number(ym.slice(5))}월`;
+const daysIn = ym => { const [y, m] = ym.split('-').map(Number); return new Date(y, m, 0).getDate(); };
+const pct = (a, b) => b ? Math.round(a / b * 1000) / 10 : 0;
+function countBy(arr, fn) { const m = new Map(); for (const x of arr) { const k = fn(x); m.set(k, (m.get(k) || 0) + 1); } return [...m].map(([key, value]) => ({ key, value })).sort((a, b) => b.value - a.value || String(a.key).localeCompare(String(b.key))); }
+const splitList = v => String(v || '').split(/[\n,;]+/).map(x => x.trim()).filter(Boolean);
+const EMAIL_RE = /^[^\s@<>()]+@[^\s@<>()]+\.[^\s@<>()]+$/;
+
+const COUNTRY_KO = { 'China': '중국', 'United States': '미국', 'Russia': '러시아', 'Netherlands': '네덜란드', 'Viet Nam': '베트남', 'Vietnam': '베트남', 'Bulgaria': '불가리아', 'Brazil': '브라질', 'India': '인도', 'Germany': '독일', 'South Korea': '대한민국', 'Korea, Republic of': '대한민국', 'Singapore': '싱가포르', 'France': '프랑스', 'Japan': '일본', 'Hong Kong': '홍콩', 'United Kingdom': '영국' };
+const countryKo = c => COUNTRY_KO[c] || c || '-';
+
+const ICONS = {
+  check: 'M3 8.5l3 3 7-7',
+  x: 'M4 4l8 8M12 4l-8 8',
+  alert: 'M8 2.5l6 11H2l6-11zM8 6.5v3.2M8 11.6v.1',
+  pause: 'M6 4v8M10 4v8',
+  clock: 'M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM8 5v3.2l2 1.3',
+  plus: 'M8 3v10M3 8h10',
+  print: 'M4.5 6V2.5h7V6M4.5 11.5H3V6.5h10v5h-1.5M5 9.5h6V14H5z',
+  send: 'M2.5 8l11-5.5-3.5 11-2.5-4.5z',
+  back: 'M10 3L5 8l5 5',
+  file: 'M4 2h5l3 3v9H4zM9 2v3h3',
+  dl: 'M8 2.5v8M4.5 7.5L8 11l3.5-3.5M3 13.5h10',
+  edit: 'M10.5 3l2.5 2.5L6 12.5H3.5V10z',
+  trash: 'M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 9h5.6l.7-9',
+  search: 'M7 2.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9zM10.3 10.3L13.5 13.5',
+  close: 'M4 4l8 8M12 4l-8 8'
+};
+const icon = (name, size = 16) => s('svg', { width: size, height: size, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }, s('path', { d: ICONS[name] }));
+const ST = {
+  sent: ['good', 'check', '발송 완료'],
+  held: ['crit', 'pause', '발송 보류'],
+  failed: ['crit', 'x', '발송 실패'],
+  queued: ['info', 'clock', '발송 대기'],
+  draft: ['warn', 'file', '미발송 초안']
+};
+const statusChip = (key, label) => { const [cls, ic, text] = ST[key] || ['mute', 'alert', key]; return h('span', { class: `st ${cls}` }, icon(ic, 12), label || text); };
+const TYPE_LABEL = { event: '이벤트 통보', monthly: '월간 보고서' };
+
+/* ───────── IP rules ───────── */
+const IP_RE = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+const ipToInt = ip => ip.split('.').reduce((a, o) => a * 256 + Number(o), 0);
+const intToIp = n => [Math.floor(n / 16777216) % 256, Math.floor(n / 65536) % 256, Math.floor(n / 256) % 256, n % 256].join('.');
+function parseRule(raw) {
+  const str = String(raw).trim();
+  if (!str) return null;
+  let m;
+  if (IP_RE.test(str)) { const v = ipToInt(str); return { raw: str, norm: str, start: v, end: v, size: 1 }; }
+  if ((m = str.match(/^([\d.]+)\s*\/\s*(\d{1,2})$/)) && IP_RE.test(m[1])) {
+    const bits = Number(m[2]);
+    if (bits < 16 || bits > 32) return { raw: str, error: '대역은 /16에서 /32 사이로 적어주세요' };
+    const size = 2 ** (32 - bits);
+    const base = Math.floor(ipToInt(m[1]) / size) * size;
+    const norm = `${intToIp(base)}/${bits}`;
+    return { raw: str, norm, start: base, end: base + size - 1, size, fixed: norm !== `${m[1]}/${bits}` };
+  }
+  if ((m = str.match(/^([\d.]+)\s*[-~]\s*([\d.]+)$/))) {
+    let [a, b] = [m[1], m[2]];
+    if (/^\d{1,3}$/.test(b) && IP_RE.test(a)) b = a.split('.').slice(0, 3).join('.') + '.' + b;
+    if (IP_RE.test(a) && IP_RE.test(b)) {
+      const x = ipToInt(a), y = ipToInt(b);
+      if (y < x) return { raw: str, error: '끝 IP가 시작 IP보다 앞서요' };
+      if (y - x >= 65536) return { raw: str, error: '범위가 너무 넓어요. 65,536개 이하로 나눠주세요' };
+      return { raw: str, norm: `${a}-${b}`, start: x, end: y, size: y - x + 1 };
+    }
+  }
+  return { raw: str, error: 'IP, 대역(CIDR), 범위 형식이 아니에요' };
+}
+const rulesOf = c => (c._rules ||= c.ips.map(parseRule).filter(r => r && !r.error));
+function matchIp(ip, customers = state.customers) {
+  if (!IP_RE.test(ip)) return null;
+  const v = ipToInt(ip);
+  for (const c of customers) for (const r of rulesOf(c)) if (v >= r.start && v <= r.end) return { customer: c, rule: r };
+  return null;
+}
+
+/* ───────── API ───────── */
+class ApiError extends Error { constructor(status, message) { super(message); this.status = status; } }
+// 방금 포털 로그인을 다녀왔는데도 401이면 계속 오가지 않고 오류를 보여 줍니다.
+const SSO_KEY = 'c1report:sso-at';
+let ssoLoop = false;
+function redirectToSso() {
+  let last = 0;
+  try { last = Number(sessionStorage.getItem(SSO_KEY)) || 0; } catch (e) {}
+  if (Date.now() - last < 30000) { ssoLoop = true; return; }
+  try { sessionStorage.setItem(SSO_KEY, String(Date.now())); } catch (e) {}
+  location.assign(CONFIG.ssoLoginUrl.replace('{returnUrl}', encodeURIComponent(location.href)));
+}
+async function http(method, path, body, retried) {
+  const headers = { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
+  const csrf = document.querySelector('meta[name="csrf-token"]')?.content;
+  if (csrf) headers['X-CSRF-Token'] = csrf;
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (!portalAuth()) throw new ApiError(500, '포털 설정(../config.js의 Supabase 주소와 공개 키)을 읽지 못했어요. 포털 관리자에게 알려 주세요.');
+  const token = await accessToken(false);
+  if (!token) { redirectToSso(); throw new ApiError(401, '포털 로그인이 필요해요. 포털 로그인으로 이동합니다.'); }
+  headers.Authorization = 'Bearer ' + token;
+  headers.apikey = SB_KEY;
+  let res;
+  try {
+    res = await fetch(apiUrl(path), { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, credentials: 'omit', cache: 'no-store' });
+  } catch (e) { throw new ApiError(0, '서버에 연결할 수 없어요. 네트워크 상태를 확인하세요.'); }
+  if (res.status === 401) {
+    if (!retried && await accessToken(true)) return http(method, path, body, true);
+    redirectToSso(); throw new ApiError(401, '포털 로그인이 만료되었어요. 포털 로그인으로 이동합니다.');
+  }
+  if (res.status === 403) throw new ApiError(403, '이 기능을 쓸 권한이 없어요. 포탈 관리자에게 권한을 요청하세요.');
+  if (!res.ok) { let msg = ''; try { msg = (await res.json()).message; } catch (e) {} throw new ApiError(res.status, msg || `서버가 요청을 처리하지 못했어요 (${res.status}).`); }
+  if (res.status === 204) return null;
+  try { return await res.json(); } catch (e) { throw new ApiError(502, '서버 응답을 읽지 못했어요. API 주소(apiBase) 설정을 확인하세요.'); }
+}
+const qs = o => { const p = new URLSearchParams(); for (const [k, v] of Object.entries(o)) if (v !== '' && v != null) p.set(k, v); const t = p.toString(); return t ? '?' + t : ''; };
+const realBackend = {
+  demo: false,
+  me: () => http('GET', '/me'),
+  listCustomers: () => http('GET', '/customers'),
+  saveCustomer: c => c.id ? http('PUT', `/customers/${encodeURIComponent(c.id)}`, c) : http('POST', '/customers', c),
+  deleteCustomer: id => http('DELETE', `/customers/${encodeURIComponent(id)}`),
+  listEvents: p => http('GET', '/events' + qs(p)),
+  listMails: p => http('GET', '/mails' + qs(p)),
+  getMail: id => http('GET', `/mails/${encodeURIComponent(id)}`),
+  resendMail: id => http('POST', `/mails/${encodeURIComponent(id)}/resend`, {}),
+  releaseHeld: dstIp => http('POST', '/mails/held/release', { dstIp }),
+  previewMonthly: (customerId, month) => http('GET', '/reports/monthly/preview' + qs({ customerId, month })),
+  sendMonthly: (customerId, month) => http('POST', '/reports/monthly', { customerId, month })
+};
+
+/* ───────── demo data (예시 데이터, 문서용 IP 대역만 사용) ───────── */
+function mulberry32(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const DEVICES = { WAF: '예시_WAF(1)', IPS: '예시_IPS(1)', FW: '예시_방화벽(1)' };
+const ATTACKS = [
+  { w: 18, name: 'WordPress Vulnerability Scan', cat: '어플리케이션 취약점 공격', type: '웹 어플리케이션', dev: 'WAF', sig: 'Extension Filtering', uri: '/wp-config.php.bak', port: 80,
+    desc: '정상 경로가 아닌 방법으로 설정 파일에 직접 접근하려는 시도가 탐지되었습니다.', rec: 'WordPress를 최신 버전으로 업데이트하고, 쓰지 않는다면 관련 경로 접근을 막아주세요. WordPress를 쓰지 않는 서버라면 영향은 없습니다.' },
+  { w: 16, name: 'SQL Injection', cat: '어플리케이션 취약점 공격', type: '웹 어플리케이션', dev: 'WAF', sig: 'SQL Injection', uri: "/board/view.php?id=1' OR '1'='1", port: 443,
+    desc: '요청 값에 SQL 구문을 넣어 데이터베이스를 조회하거나 바꾸려는 시도가 탐지되었습니다.', rec: '해당 페이지의 입력값 검증과 Prepared Statement 적용 여부를 점검해 주세요.' },
+  { w: 10, name: 'Cross Site Scripting', cat: '어플리케이션 취약점 공격', type: '웹 어플리케이션', dev: 'WAF', sig: 'Cross Site Scripting', uri: '/search?q=<script>alert(document.cookie)<\/script>', port: 443,
+    desc: '요청 값에 스크립트를 넣어 이용자 브라우저에서 실행시키려는 시도가 탐지되었습니다.', rec: '출력 값 인코딩과 입력값 필터링이 적용되어 있는지 확인해 주세요.' },
+  { w: 9, name: 'Path Traversal', cat: '어플리케이션 취약점 공격', type: '웹 어플리케이션', dev: 'WAF', sig: 'Directory Traversal', uri: '/download.do?file=../../../../etc/passwd', port: 443,
+    desc: '상위 경로 문자열로 서버의 시스템 파일을 읽으려는 시도가 탐지되었습니다.', rec: '파일 다운로드 기능에서 경로 문자열(../)을 거르는지 확인해 주세요.' },
+  { w: 5, name: 'Webshell Upload', cat: '어플리케이션 취약점 공격', type: '웹 어플리케이션', dev: 'WAF', sig: 'Webshell Upload', uri: '/upload/editor/img_0412.jsp', port: 443,
+    desc: '실행 가능한 스크립트 파일을 업로드해 서버를 원격 제어하려는 시도가 탐지되었습니다.', rec: '업로드 확장자 제한과 업로드 폴더의 실행 권한 제거를 점검해 주세요.' },
+  { w: 4, name: 'Log4j RCE (CVE-2021-44228)', cat: '어플리케이션 취약점 공격', type: '원격 코드 실행', dev: 'WAF', sig: 'Request Header Filtering', uri: '/', port: 443,
+    desc: '요청 헤더에 JNDI 구문을 넣어 원격으로 코드를 실행하려는 시도가 탐지되었습니다.', rec: 'Log4j를 쓰는 서비스가 있다면 2.17.1 이상으로 업데이트되어 있는지 확인해 주세요.' },
+  { w: 14, name: 'TCP Port Scan', cat: '정보 수집', type: '네트워크 스캔', dev: 'IPS', sig: 'TCP SYN Port Scan', uri: '-', port: 0,
+    desc: '열린 포트를 찾기 위해 여러 포트로 연결을 시도한 흔적이 탐지되었습니다.', rec: '외부에 열 필요가 없는 포트가 열려 있지 않은지 방화벽 정책을 점검해 주세요.' },
+  { w: 8, name: 'SSH Brute Force', cat: '무작위 대입 공격', type: '인증 공격', dev: 'IPS', sig: 'SSH Login Brute Force', uri: '-', port: 22,
+    desc: '짧은 시간에 SSH 로그인을 반복해서 시도한 흔적이 탐지되었습니다.', rec: 'SSH 접근을 허용된 IP로 제한하고, 비밀번호 대신 키 인증을 쓰는지 확인해 주세요.' },
+  { w: 5, name: 'HTTP Flooding', cat: '서비스 거부 공격', type: 'DoS', dev: 'IPS', sig: 'HTTP GET Flooding', uri: '/', port: 443,
+    desc: '짧은 시간에 대량의 요청을 보내 서비스를 느리게 하거나 멈추려는 시도가 탐지되었습니다.', rec: '접속 지연이 있었는지 확인하고, 반복되면 DDoS 대응 서비스 적용을 검토해 주세요.' },
+  { w: 11, name: 'Malicious IP Access', cat: '평판 기반 탐지', type: '유해 IP 접근', dev: 'FW', sig: 'KISA 유해 IP', uri: '-', port: 443,
+    desc: '공격자로 등록된 IP가 서버에 접속을 시도한 것이 탐지되었습니다.', rec: '해당 IP는 방화벽에서 차단했습니다. 같은 대역의 접속 기록을 확인해 주세요.' }
+];
+const COUNTRIES = [['China', 22], ['United States', 16], ['Russia', 11], ['Netherlands', 8], ['Viet Nam', 7], ['Bulgaria', 6], ['South Korea', 6], ['Brazil', 5], ['India', 5], ['Germany', 5], ['Singapore', 4], ['France', 3]];
+
+function makeDemo() {
+  const rnd = mulberry32(20261207);
+  const wpick = arr => { const t = arr.reduce((a, x) => a + x.w, 0); let r = rnd() * t; for (const x of arr) if ((r -= x.w) < 0) return x; return arr[arr.length - 1]; };
+  const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+  const customers = [
+    { id: 'c1', name: 'A저축은행', ips: ['203.0.113.10', '203.0.113.11'], hosts: ['www.a-bank.example', 'loan.a-bank.example'], to: ['security@a-bank.example'], cc: ['infra@a-bank.example'], reportTo: ['ciso@a-bank.example'], memo: '웹방화벽 관제', active: true, w: 30 },
+    { id: 'c2', name: 'B저축은행', ips: ['203.0.113.32/29'], hosts: ['www.b-bank.example'], to: ['it-sec@b-bank.example'], cc: [], reportTo: [], memo: '', active: true, w: 22 },
+    { id: 'c3', name: 'C캐피탈', ips: ['198.51.100.20-198.51.100.29'], hosts: ['m.c-capital.example', 'api.c-capital.example'], to: ['soc@c-capital.example', 'admin@c-capital.example'], cc: [], reportTo: [], memo: 'IPS 관제 포함', active: true, w: 18 },
+    { id: 'c4', name: 'D손해보험', ips: ['198.51.100.64/28'], hosts: ['www.d-insure.example'], to: ['security@d-insure.example'], cc: ['net@d-insure.example'], reportTo: ['security@d-insure.example', 'cio@d-insure.example'], memo: '', active: true, w: 12 },
+    { id: 'c5', name: 'E커머스', ips: ['203.0.113.80', '203.0.113.81'], hosts: ['shop.e-commerce.example'], to: ['devops@e-commerce.example'], cc: [], reportTo: [], memo: '', active: true, w: 14 },
+    { id: 'c6', name: 'F의료재단', ips: ['198.51.100.150'], hosts: ['www.f-medical.example'], to: ['it@f-medical.example'], cc: [], reportTo: [], memo: '2026년 9월 계약 종료', active: false, w: 4, until: '2026-09' }
+  ];
+  const expand = c => c.ips.flatMap(r => { const p = parseRule(r); const out = []; for (let v = p.start; v <= p.end && out.length < 16; v++) out.push(intToIp(v)); return out; });
+  customers.forEach(c => { c._targets = expand(c); });
+  const sources = [];
+  for (let i = 0; i < 48; i++) { const c = wpick(COUNTRIES.map(([n, w]) => ({ n, w }))).n; sources.push({ ip: `192.0.2.${i * 5 + 3}`, country: c, w: 1 + Math.floor(rnd() * rnd() * 24) }); }
+  const unmatched = [
+    { ip: '203.0.113.200', host: 'shop2.e-commerce.example', since: 1 },
+    { ip: '198.51.100.240', host: 'mail.d-insure.example', since: 0 }
+  ];
+  const now = new Date();
+  const cur = ymOf(now);
+  const months = ymRange(ymAdd(cur, -11), cur);
+  const base = [62, 58, 71, 88, 76, 69, 74, 92, 81, 97, 104, 96];
+  const events = [];
+  let seq = 0;
+  months.forEach((ym, mi) => {
+    const isCur = ym === cur;
+    const lastDay = isCur ? now.getDate() : daysIn(ym);
+    const n = Math.round(base[mi] * lastDay / daysIn(ym));
+    for (let k = 0; k < n; k++) {
+      const pool = customers.filter(c => !c.until || ym <= c.until);
+      const c = wpick(pool);
+      const day = ri(1, lastDay);
+      let hh = ri(0, 23), mm = ri(0, 59);
+      if (isCur && day === lastDay) { hh = Math.min(hh, Math.max(0, now.getHours() - 1)); }
+      const at = `${ym}-${pad(day)} ${pad(hh)}:${pad(mm)}:${pad(ri(0, 59))}`;
+      events.push(mkEvent(at, c, c._targets[ri(0, c._targets.length - 1)], wpick(c.hosts.map(x => ({ x, w: 1 }))).x));
+    }
+    unmatched.forEach(u => { if (mi >= months.length - 1 - u.since) { const cnt = isCur ? 3 : 4; for (let k = 0; k < cnt; k++) { const day = ri(1, lastDay); events.push(mkEvent(`${ym}-${pad(day)} ${pad(ri(0, isCur && day === lastDay ? Math.max(0, now.getHours() - 1) : 23))}:${pad(ri(0, 59))}:${pad(ri(0, 59))}`, null, u.ip, u.host)); } } });
+  });
+  function mkEvent(at, c, dstIp, host) {
+    const a = wpick(ATTACKS);
+    const src = wpick(sources);
+    const deny = a.dev === 'FW' || rnd() < (a.dev === 'WAF' ? 0.88 : 0.62);
+    seq++;
+    const ymd = at.slice(2, 10).replace(/-/g, '');
+    const web = a.dev === 'WAF' || a.name === 'HTTP Flooding';
+    return {
+      id: 'e' + seq,
+      ticket: `C1-0138${ymd}-T${pad(seq % 10000).padStart(4, '0')}`,
+      occurredAt: at,
+      sourceSubject: `[싸이버원] 엔투소프트-[C1] ${a.name}(${ri(1, 12)}건/180초)-침해위협시도가 탐지되었습니다.`,
+      name: a.name, category: a.cat, attackType: a.type, device: DEVICES[a.dev], action: deny ? 'Deny' : 'Detect',
+      srcIp: src.ip, srcPort: 0, srcCountry: src.country, dstIp, dstPort: a.port, dstCountry: 'South Korea',
+      reputation: src.w > 10 ? { source: 'KISA', reason: 'KISA(한국인터넷진흥원) 제공 공격자 IP' } : null,
+      description: a.desc, recommendation: a.rec,
+      response: deny ? 'AI 분석 결과 실제 공격으로 판단되어 보안 장비에서 차단했습니다. 해당 공격자 IP 차단을 권고합니다.' : '탐지 후 모니터링하고 있습니다. 같은 IP에서 시도가 이어지면 차단하겠습니다.',
+      signature: a.sig, uri: a.uri, host: web ? host : '-',
+      detail: web ? `GET ${a.uri} HTTP/1.1\nHost: ${host}\nUser-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36\nAccept: */*` : '-',
+      customerId: c ? c.id : null,
+      notice: null
+    };
+  }
+  events.sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
+  const addMin = (str, min) => { const d = new Date(str.replace(' ', 'T')); d.setMinutes(d.getMinutes() + min); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
+  const mails = [];
+  let mseq = 0;
+  for (const e of events) {
+    const c = customers.find(x => x.id === e.customerId);
+    const id = 'm' + (++mseq);
+    const created = addMin(e.occurredAt, ri(2, 9));
+    if (!c) {
+      mails.push({ id, type: 'event', eventId: e.id, ticket: e.ticket, customerId: null, customerName: null, dstIp: e.dstIp, host: e.host, subject: `[엔투소프트] 보안 이벤트 탐지 안내 - ${e.name}`, to: [], cc: [], createdAt: created, sentAt: null, status: 'held', reason: `목적지 IP ${e.dstIp}에 매칭된 고객사가 없어요.` });
+      e.notice = { status: 'held', mailId: id };
+    } else {
+      const failed = rnd() < 0.012;
+      mails.push({ id, type: 'event', eventId: e.id, ticket: e.ticket, customerId: c.id, customerName: c.name, dstIp: e.dstIp, host: e.host, subject: `[엔투소프트] 보안 이벤트 탐지 안내 - ${e.name}`, to: c.to, cc: c.cc, createdAt: created, sentAt: failed ? null : created, status: failed ? 'failed' : 'sent', reason: failed ? '받는 서버가 메일을 거부했어요 (550 5.1.1 수신자 주소 없음).' : null });
+      e.notice = { status: failed ? 'failed' : 'sent', mailId: id };
+    }
+  }
+  months.slice(0, -1).forEach(ym => {
+    const sendAt = `${ymAdd(ym, 1)}-05 10:00:00`;
+    if (sendAt > nowStr()) return;
+    customers.filter(c => !c.until || ym <= c.until).forEach(c => {
+      const id = 'm' + (++mseq);
+      mails.push({ id, type: 'monthly', month: ym, customerId: c.id, customerName: c.name, subject: `[엔투소프트] ${c.name} ${ymLabel(ym)} 보안관제 월간 보고서`, to: c.reportTo.length ? c.reportTo : c.to, cc: c.cc, createdAt: sendAt, sentAt: sendAt, status: 'sent' });
+    });
+  });
+  customers.forEach(c => { delete c.w; delete c._targets; delete c.until; c.updatedAt = '2026-11-20 14:10:00'; c.updatedBy = '데모 관리자'; });
+  return { me: { name: '데모 관리자', email: 'admin@n2soft.example', role: 'admin' }, customers, events, mails, seq: { c: customers.length, m: mseq } };
+}
+
+function createDemoBackend() {
+  const db = makeDemo();
+  const out = v => new Promise(r => setTimeout(() => r(v === undefined ? null : JSON.parse(JSON.stringify(v))), 90));
+  const fail = (status, msg) => Promise.reject(new ApiError(status, msg));
+  const custOf = id => db.customers.find(c => c.id === id);
+  const evOf = id => db.events.find(e => e.id === id);
+  const monthEvents = (cid, ym) => db.events.filter(e => e.customerId === cid && e.occurredAt.startsWith(ym));
+  const strip = c => { const { _rules, ...rest } = c; return rest; };
+  const monthlyHtml = (c, ym) => renderMonthlyReport(c, ym, monthEvents(c.id, ym), monthEvents(c.id, ymAdd(ym, -1)).length);
+  return {
+    demo: true,
+    me: () => out(db.me),
+    listCustomers: () => out(db.customers.map(strip)),
+    saveCustomer(c) {
+      const data = { name: c.name, ips: c.ips, hosts: c.hosts, to: c.to, cc: c.cc, reportTo: c.reportTo, memo: c.memo, active: c.active, updatedAt: nowStr(), updatedBy: db.me.name };
+      if (c.id) { const t = custOf(c.id); if (!t) return fail(404, '고객사를 찾지 못했어요.'); Object.assign(t, data); delete t._rules; return out(strip(t)); }
+      const n = { id: 'c' + (++db.seq.c), ...data };
+      db.customers.push(n);
+      return out(n);
+    },
+    deleteCustomer(id) { db.customers = db.customers.filter(c => c.id !== id); return out(); },
+    listEvents: ({ from, to }) => out(db.events.filter(e => { const ym = e.occurredAt.slice(0, 7); return ym >= from && ym <= to; })),
+    listMails(p) {
+      let list = db.mails.slice();
+      if (p.from) list = list.filter(m => m.createdAt.slice(0, 7) >= p.from);
+      if (p.to) list = list.filter(m => m.createdAt.slice(0, 7) <= p.to);
+      if (p.type) list = list.filter(m => m.type === p.type);
+      if (p.status) list = list.filter(m => m.status === p.status);
+      if (p.q) { const q = p.q.toLowerCase(); list = list.filter(m => [m.subject, m.ticket, m.dstIp, m.customerName, ...(m.to || [])].some(x => x && String(x).toLowerCase().includes(q))); }
+      const byCustomer = {};
+      list.forEach(m => { const k = m.customerId || '_none'; byCustomer[k] = (byCustomer[k] || 0) + 1; });
+      const totalAll = list.length;
+      if (p.customerId === '_none') list = list.filter(m => !m.customerId); else if (p.customerId) list = list.filter(m => m.customerId === p.customerId);
+      list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      const page = Number(p.page) || 1, size = Number(p.pageSize) || 30;
+      return out({ items: list.slice((page - 1) * size, page * size), total: list.length, counts: { all: totalAll, byCustomer } });
+    },
+    getMail(id) {
+      const m = db.mails.find(x => x.id === id);
+      if (!m) return fail(404, '발송 기록을 찾지 못했어요.');
+      const r = { ...m };
+      if (m.type === 'event') {
+        const e = evOf(m.eventId);
+        r.event = e;
+        const c = m.customerId ? (custOf(m.customerId) || { name: m.customerName }) : null;
+        r.html = c ? renderEventNotice(e, { name: m.customerName || c.name }) : null;
+        r.sourceHtml = renderSourceReport(e);
+      } else {
+        const c = custOf(m.customerId) || { id: m.customerId, name: m.customerName };
+        r.html = monthlyHtml(c, m.month);
+      }
+      return out(r);
+    },
+    resendMail(id) {
+      const m = db.mails.find(x => x.id === id);
+      if (!m || !m.customerId) return fail(400, '받는 고객사가 없는 메일은 다시 보낼 수 없어요.');
+      const c = custOf(m.customerId);
+      if (c && !c.active) return fail(409, `${c.name}은(는) 사용 중지 상태라 보내지 않았어요.`);
+      Object.assign(m, { status: 'sent', sentAt: nowStr(), reason: null, to: c ? (m.type === 'monthly' && c.reportTo.length ? c.reportTo : c.to) : m.to });
+      const e = m.eventId && evOf(m.eventId); if (e) e.notice = { status: 'sent', mailId: m.id };
+      return out(m);
+    },
+    releaseHeld(dstIp) {
+      const hit = matchIp(dstIp, db.customers);
+      if (!hit) return fail(409, `${dstIp}에 매칭된 고객사가 아직 없어요.`);
+      if (!hit.customer.active) return fail(409, `${hit.customer.name}은(는) 사용 중지 상태예요.`);
+      const c = hit.customer; let n = 0;
+      db.mails.filter(m => m.status === 'held' && m.dstIp === dstIp).forEach(m => {
+        Object.assign(m, { status: 'sent', sentAt: nowStr(), customerId: c.id, customerName: c.name, to: c.to, cc: c.cc, reason: null });
+        const e = evOf(m.eventId); if (e) { e.customerId = c.id; e.notice = { status: 'sent', mailId: m.id }; }
+        n++;
+      });
+      return out({ sent: n, customerName: c.name });
+    },
+    previewMonthly(customerId, month) {
+      const c = custOf(customerId); if (!c) return fail(404, '고객사를 찾지 못했어요.');
+      const prev = db.mails.find(m => m.type === 'monthly' && m.customerId === customerId && m.month === month && m.status === 'sent');
+      return out({ type: 'monthly', status: 'draft', customerId, customerName: c.name, month, subject: `[엔투소프트] ${c.name} ${ymLabel(month)} 보안관제 월간 보고서`, to: c.reportTo.length ? c.reportTo : c.to, cc: c.cc, html: monthlyHtml(c, month), alreadySentAt: prev ? prev.sentAt : null });
+    },
+    sendMonthly(customerId, month) {
+      const c = custOf(customerId); if (!c) return fail(404, '고객사를 찾지 못했어요.');
+      if (!c.active) return fail(409, `${c.name}은(는) 사용 중지 상태라 보내지 않았어요.`);
+      const m = { id: 'm' + (++db.seq.m), type: 'monthly', month, customerId, customerName: c.name, subject: `[엔투소프트] ${c.name} ${ymLabel(month)} 보안관제 월간 보고서`, to: c.reportTo.length ? c.reportTo : c.to, cc: c.cc, createdAt: nowStr(), sentAt: nowStr(), status: 'sent' };
+      db.mails.push(m);
+      return out(m);
+    }
+  };
+}
+
+/* ───────── 메일 양식 (고객사로 나가는 HTML) ───────── */
+const MAIL_FONT = "'Malgun Gothic','Apple SD Gothic Neo',Pretendard,sans-serif";
+function mailShell(title, inner) {
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
+<style>@media print{body{background:#fff!important;padding:0!important}.sheet{border:0!important}}@page{size:A4;margin:14mm}</style></head>
+<body style="margin:0;padding:24px 12px;background:#F2F4F7;">
+<table role="presentation" class="sheet" align="center" cellpadding="0" cellspacing="0" style="width:100%;max-width:680px;margin:0 auto;background:#ffffff;border:1px solid #E3E7EC;border-collapse:collapse;font-family:${MAIL_FONT};color:#172131;">
+<tr><td style="background:#172131;padding:16px 28px;color:#ffffff;font-size:14px;font-weight:700;letter-spacing:-0.2px;">엔투소프트 보안관제센터</td></tr>
+${inner}
+<tr><td style="padding:18px 28px 22px;border-top:1px solid #E3E7EC;font-size:12px;line-height:1.7;color:#556072;">이 메일은 엔투소프트 보안관제 서비스의 탐지 결과를 바탕으로 작성되었습니다.<br>궁금한 점은 이 메일에 회신해 주시면 담당자가 답변드리겠습니다.</td></tr>
+</table></body></html>`;
+}
+const mRow = (k, v, mono) => `<tr><th align="left" style="width:132px;padding:9px 12px;background:#F5F7F9;border:1px solid #E3E7EC;font-size:13px;font-weight:600;color:#556072;vertical-align:top;">${esc(k)}</th><td style="padding:9px 12px;border:1px solid #E3E7EC;font-size:13px;line-height:1.6;word-break:break-all;${mono ? 'font-family:Consolas,monospace;' : ''}">${esc(v)}</td></tr>`;
+const mSection = (title, body) => `<tr><td style="padding:6px 28px 18px;"><div style="font-size:15px;font-weight:700;margin:0 0 8px;">${esc(title)}</div>${body}</td></tr>`;
+const mPara = t => `<p style="margin:0;font-size:13.5px;line-height:1.75;">${esc(t)}</p>`;
+
+function renderEventNotice(e, cust) {
+  const deny = e.action === 'Deny';
+  const title = `보안 이벤트 탐지 안내 - ${e.name}`;
+  const summary = `${fmtDT(e.occurredAt)}에 ${countryKo(e.srcCountry)} IP(${e.srcIp})에서 귀사 서버(${e.dstIp})로 ${e.name} 시도가 있었고, 보안 장비에서 ${deny ? '차단했습니다' : '탐지했습니다'}.`;
+  const box = `<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;"><tr><td style="padding:14px 16px;border-radius:8px;background:${deny ? '#E7F5E9' : '#FFF5DC'};font-size:13.5px;line-height:1.7;"><b style="color:${deny ? '#006C10' : '#7A5200'};">${deny ? '차단됨' : '탐지됨 (차단되지 않음)'}</b><br>${esc(summary)}</td></tr></table>`;
+  const table = `<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;">${[
+    mRow('발생 시간', fmtDT(e.occurredAt)),
+    mRow('공격 이름', e.name),
+    mRow('공격 분류', `${e.category} / ${e.attackType}`),
+    mRow('탐지 결과', deny ? '차단 (Deny)' : '탐지 (Detect)'),
+    mRow('대상 서버', `${e.dstIp}${e.dstPort ? ':' + e.dstPort : ''}`, true),
+    e.host && e.host !== '-' ? mRow('대상 호스트', e.host, true) : '',
+    e.uri && e.uri !== '-' ? mRow('요청 경로', e.uri, true) : '',
+    mRow('출발지', `${e.srcIp} (${countryKo(e.srcCountry)})`, true),
+    e.reputation ? mRow('평판 정보', `${e.reputation.source}: ${e.reputation.reason}`) : '',
+    mRow('탐지 장비', `${e.device} / ${e.signature}`),
+    mRow('참조 번호', e.ticket, true)
+  ].join('')}</table>`;
+  return mailShell(title, `
+<tr><td style="padding:28px 28px 16px;"><div style="font-size:20px;font-weight:700;margin:0 0 12px;letter-spacing:-0.4px;">보안 이벤트 탐지 안내</div>
+<p style="margin:0;font-size:14px;line-height:1.75;">안녕하세요, ${esc(cust.name)} 담당자님.<br>엔투소프트 보안관제센터입니다. 귀사 시스템을 대상으로 한 침해 시도가 탐지되어 알려드립니다.</p></td></tr>
+<tr><td style="padding:0 28px 18px;">${box}</td></tr>
+${mSection('탐지 내용', table)}
+${mSection('어떤 공격인가요', mPara(e.description))}
+${mSection('권고 사항', mPara(e.recommendation))}
+${mSection('조치 내역', mPara(e.response))}`);
+}
+
+function renderSourceReport(e) {
+  const rows = [['티켓번호', e.ticket], ['공격분류', e.category], ['공격유형', e.attackType], ['탐지장비', e.device], ['발생시간', e.occurredAt], ['탐지구분', e.action],
+    ['출발지IP', `${e.srcIp} : ${e.srcPort}`], ['목적지IP', `${e.dstIp} : ${e.dstPort}`], ['출발지국가', e.srcCountry], ['목적지국가', e.dstCountry],
+    ['평판정보', e.reputation ? `${e.reputation.source} / ${e.reputation.reason}` : '-'], ['이벤트상세', e.description], ['권고사항', e.recommendation], ['조치내역', e.response],
+    ['보안장비탐지명', e.signature], ['URI', e.uri], ['호스트', e.host], ['상세정보', e.detail]];
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${esc(e.sourceSubject)}</title></head><body style="margin:0;padding:24px 12px;background:#F2F4F7;font-family:${MAIL_FONT};color:#172131;">
+<div style="max-width:680px;margin:0 auto;background:#fff;border:1px solid #E3E7EC;padding:22px 24px;">
+<div style="font-size:12px;color:#556072;margin-bottom:6px;">보낸 사람: 싸이버원 &lt;c1info@cyberone.kr&gt;</div>
+<div style="font-size:15px;font-weight:700;margin-bottom:14px;line-height:1.5;">${esc(e.sourceSubject)}</div>
+<table cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;">${rows.map(([k, v]) => mRow(k, v, ['출발지IP', '목적지IP', 'URI', '상세정보', '티켓번호'].includes(k))).join('')}</table>
+</div></body></html>`;
+}
+
+function reportBars(items, total) {
+  if (!items.length) return mPara('해당 없음');
+  return `<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;font-size:13px;">${items.map(i => `<tr>
+<td style="padding:6px 10px 6px 0;width:38%;border-bottom:1px solid #EEF0F3;">${esc(i.label)}</td>
+<td style="padding:6px 0;border-bottom:1px solid #EEF0F3;"><div style="height:12px;width:${Math.max(1, Math.round(i.value / items[0].value * 100))}%;background:#2350C8;border-radius:0 4px 4px 0;"></div></td>
+<td align="right" style="padding:6px 0 6px 10px;width:84px;border-bottom:1px solid #EEF0F3;font-weight:600;white-space:nowrap;">${fmtN(i.value)}건 <span style="color:#556072;font-weight:400;">${pct(i.value, total)}%</span></td></tr>`).join('')}</table>`;
+}
+// 일별 막대: 아웃룩·지메일은 메일 속 SVG를 그리지 않으므로 표로 그립니다. (서버 함수와 같은 코드)
+function reportDaily(ym, events) {
+  const days = daysIn(ym), counts = Array(days).fill(0);
+  events.forEach(e => { counts[Number(e.occurredAt.slice(8, 10)) - 1]++; });
+  const max = Math.max(...counts, 1), H = 120;
+  const bars = counts.map((v, i) => {
+    const hgt = v ? Math.max(3, Math.round(v / max * H)) : 0;
+    const bar = hgt ? `<table role="presentation" cellpadding="0" cellspacing="0" width="70%" align="center" style="width:70%;border-collapse:collapse;"><tr><td height="${hgt}" bgcolor="#2350C8" style="height:${hgt}px;background:#2350C8;font-size:0;line-height:0;">&nbsp;</td></tr></table>` : '';
+    return `<td valign="bottom" align="center" height="${H}" title="${i + 1}일 ${v}건" style="height:${H}px;padding:0;border-bottom:1px solid #C3C9D1;">${bar}</td>`;
+  }).join('');
+  const labels = counts.map((_, i) => `<td align="center" style="padding:4px 0 0;font-size:10px;color:#556072;">${i === 0 || (i + 1) % 5 === 0 ? i + 1 : ''}</td>`).join('');
+  return `<p style="margin:0 0 6px;font-size:12px;color:#556072;">가장 많은 날 ${fmtN(Math.max(...counts))}건</p><table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="width:100%;border-collapse:collapse;table-layout:fixed;" aria-label="${esc(ymLabel(ym))} 일별 탐지 건수"><tr>${bars}</tr><tr>${labels}</tr></table>`;
+}
+function renderMonthlyReport(c, ym, events, prevCount) {
+  const n = events.length, deny = events.filter(e => e.action === 'Deny').length;
+  const byName = countBy(events, e => e.name), byCountry = countBy(events, e => countryKo(e.srcCountry)), bySrc = countBy(events, e => e.srcIp), byDst = countBy(events, e => e.dstIp);
+  const diff = n - prevCount;
+  let summary;
+  if (!n) summary = `${ymLabel(ym)}에는 ${c.name}을(를) 대상으로 탐지된 침해 시도가 없습니다.`;
+  else {
+    summary = `${ymLabel(ym)} 한 달 동안 ${c.name}을(를) 대상으로 한 침해 시도 ${fmtN(n)}건이 탐지되었고, 이 중 ${fmtN(deny)}건(${pct(deny, n)}%)을 보안 장비에서 차단했습니다. `;
+    summary += diff === 0 ? `전월과 같은 수준입니다. ` : `전월(${fmtN(prevCount)}건)보다 ${fmtN(Math.abs(diff))}건 ${diff > 0 ? '늘었습니다' : '줄었습니다'}. `;
+    summary += `가장 많았던 공격은 ${byName[0].key}(${fmtN(byName[0].value)}건)이며, 출발지는 ${byCountry[0].key} 비중이 가장 높았습니다.`;
+  }
+  const kpi = (label, value) => `<td style="width:25%;padding:14px 14px;border:1px solid #E3E7EC;vertical-align:top;"><div style="font-size:12px;color:#556072;">${esc(label)}</div><div style="font-size:22px;font-weight:700;margin-top:2px;">${esc(value)}</div></td>`;
+  const kpis = `<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;"><tr>${kpi('탐지 이벤트', fmtN(n) + '건')}${kpi('차단', fmtN(deny) + '건')}${kpi('탐지만 됨', fmtN(n - deny) + '건')}${kpi('전월 대비', (diff > 0 ? '+' : '') + fmtN(diff) + '건')}</tr></table>`;
+  const srcTop = bySrc.slice(0, 10).map(x => { const e = events.find(v => v.srcIp === x.key); return `<tr><td style="padding:7px 10px;border-bottom:1px solid #EEF0F3;font-family:Consolas,monospace;">${esc(x.key)}</td><td style="padding:7px 10px;border-bottom:1px solid #EEF0F3;">${esc(countryKo(e.srcCountry))}</td><td align="right" style="padding:7px 10px;border-bottom:1px solid #EEF0F3;font-weight:600;">${fmtN(x.value)}건</td></tr>`; }).join('');
+  const th = t => `<th align="left" style="padding:7px 10px;background:#F5F7F9;border-bottom:1px solid #E3E7EC;font-size:12px;color:#556072;font-weight:600;">${t}</th>`;
+  const list = events.slice().sort((a, b) => a.occurredAt.localeCompare(b.occurredAt)).map(e => `<tr>
+<td style="padding:6px 8px;border-bottom:1px solid #EEF0F3;white-space:nowrap;">${esc(fmtDT(e.occurredAt).slice(5))}</td>
+<td style="padding:6px 8px;border-bottom:1px solid #EEF0F3;">${esc(e.name)}</td>
+<td style="padding:6px 8px;border-bottom:1px solid #EEF0F3;font-family:Consolas,monospace;">${esc(e.srcIp)}</td>
+<td style="padding:6px 8px;border-bottom:1px solid #EEF0F3;font-family:Consolas,monospace;">${esc(e.dstIp)}</td>
+<td style="padding:6px 8px;border-bottom:1px solid #EEF0F3;white-space:nowrap;">${e.action === 'Deny' ? '차단' : '탐지'}</td>
+<td style="padding:6px 8px;border-bottom:1px solid #EEF0F3;font-family:Consolas,monospace;font-size:10.5px;color:#556072;white-space:nowrap;">${esc(e.ticket)}</td></tr>`).join('');
+  const recs = byName.map(x => events.find(e => e.name === x.key)).map(e => `<li style="margin:0 0 8px;"><b>${esc(e.name)}</b>: ${esc(e.recommendation)}</li>`).join('');
+  const tbl = (head, body) => `<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;font-size:12.5px;"><tr>${head}</tr>${body}</table>`;
+  return mailShell(`${c.name} ${ymLabel(ym)} 보안관제 월간 보고서`, `
+<tr><td style="padding:30px 28px 18px;"><div style="font-size:13px;color:#556072;">${esc(ymLabel(ym))} (${esc(ym)}-01 ~ ${esc(ym)}-${daysIn(ym)})</div>
+<div style="font-size:24px;font-weight:700;letter-spacing:-0.5px;margin-top:4px;">${esc(c.name)} 보안관제 월간 보고서</div>
+<div style="font-size:12.5px;color:#556072;margin-top:6px;">작성: 엔투소프트 보안관제센터</div></td></tr>
+${mSection('1. 요약', mPara(summary) + '<div style="height:12px"></div>' + kpis)}
+${n ? mSection('2. 일별 탐지 추이', reportDaily(ym, events)) : ''}
+${n ? mSection('3. 공격 유형별 현황', reportBars(byName.map(x => ({ label: x.key, value: x.value })), n)) : ''}
+${n ? mSection('4. 출발지 국가별 현황', reportBars(byCountry.slice(0, 8).map(x => ({ label: x.key, value: x.value })), n)) : ''}
+${n ? mSection('5. 공격이 많았던 출발지 IP', tbl(th('출발지 IP') + th('국가') + '<th align="right" style="padding:7px 10px;background:#F5F7F9;border-bottom:1px solid #E3E7EC;font-size:12px;color:#556072;font-weight:600;">건수</th>', srcTop)) : ''}
+${n ? mSection('6. 대상 서버별 현황', reportBars(byDst.map(x => ({ label: x.key, value: x.value })), n)) : ''}
+${n ? mSection('7. 권고 사항', `<ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.7;">${recs}</ul>`) : ''}
+${n ? mSection('8. 이벤트 전체 목록', tbl(th('일시') + th('공격') + th('출발지') + th('대상') + th('결과') + th('참조 번호'), list)) : ''}`);
+}
+
+/* ───────── charts ───────── */
+function niceTicks(max, count) {
+  const raw = max / count, mag = 10 ** Math.floor(Math.log10(raw || 1)), f = raw / mag;
+  const step = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * mag;
+  const out = []; for (let v = 0; v <= max + step * 0.999; v += step) out.push(Math.round(v)); return out.length > 1 ? out : [0, step];
+}
+function roundTop(x, y, w, hgt, r) {
+  r = Math.min(r, hgt, w / 2);
+  return `M${x.toFixed(1)},${(y + hgt).toFixed(1)}V${(y + r).toFixed(1)}Q${x.toFixed(1)},${y.toFixed(1)} ${(x + r).toFixed(1)},${y.toFixed(1)}H${(x + w - r).toFixed(1)}Q${(x + w).toFixed(1)},${y.toFixed(1)} ${(x + w).toFixed(1)},${(y + r).toFixed(1)}V${(y + hgt).toFixed(1)}Z`;
+}
+const tip = $('#tip');
+function showTip(x, y, value, label) { put(tip, h('strong', null, value), h('span', null, label)); tip.hidden = false; const w = tip.offsetWidth / 2 + 8; tip.style.left = Math.min(window.innerWidth - w, Math.max(w, x)) + 'px'; tip.style.top = Math.max(56, y) + 'px'; }
+function hideTip() { tip.hidden = true; }
+
+function columnChart(host, items, label) {
+  put(host, );
+  const cs = getComputedStyle(host);
+  const W = Math.max(280, (host.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) || 600), H = 230;
+  const m = { t: 24, r: 6, b: 26, l: 42 }, pw = W - m.l - m.r, ph = H - m.t - m.b;
+  const max = Math.max(1, ...items.map(d => d.value));
+  const ticks = niceTicks(max, 4), top = ticks[ticks.length - 1];
+  const band = pw / items.length, bw = Math.min(24, band * 0.62);
+  const svg = s('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': label });
+  ticks.forEach(t => { const y = Math.round(m.t + ph - t / top * ph) + 0.5; svg.append(s('line', { x1: m.l, x2: W - m.r, y1: y, y2: y, stroke: t === 0 ? 'var(--axis)' : 'var(--grid)', 'stroke-width': 1 }), s('text', { x: m.l - 8, y: y + 4, 'text-anchor': 'end', class: 'tick' }, fmtN(t))); });
+  const every = Math.max(1, Math.ceil(items.length / Math.max(1, Math.floor(pw / 40))));
+  const yOf = v => m.t + ph - v / top * ph;
+  items.forEach((d, i) => {
+    const cx = m.l + band * i + band / 2;
+    if (d.value > 0) svg.append(s('path', { d: roundTop(cx - bw / 2, yOf(d.value), bw, ph - (yOf(d.value) - m.t), 4), class: 'col', 'data-i': i }));
+    if ((i % every === 0 && items.length - 1 - i >= every) || i === items.length - 1) svg.append(s('text', { x: cx, y: H - 7, 'text-anchor': 'middle', class: 'tick' }, d.label));
+  });
+  const iMax = items.reduce((b, d, i) => d.value > items[b].value ? i : b, 0);
+  [...new Set([iMax, items.length - 1])].forEach(i => { const d = items[i]; if (!d || !d.value) return; svg.append(s('text', { x: m.l + band * i + band / 2, y: yOf(d.value) - 7, 'text-anchor': 'middle', class: 'vlabel' }, fmtN(d.value))); });
+  items.forEach((d, i) => {
+    const r = s('rect', { x: m.l + band * i, y: m.t, width: band, height: ph, fill: 'transparent', tabindex: 0, class: 'hit', 'aria-label': `${d.tip}, ${d.value}건` });
+    const on = () => { svg.querySelectorAll('.col').forEach(c => c.classList.toggle('dim', c.dataset.i != i)); const b = svg.getBoundingClientRect(); showTip(b.left + (m.l + band * i + band / 2) * b.width / W, b.top + yOf(d.value) * b.height / H, fmtN(d.value) + '건', d.tip); };
+    const off = () => { svg.querySelectorAll('.col').forEach(c => c.classList.remove('dim')); hideTip(); };
+    r.addEventListener('pointerenter', on); r.addEventListener('focus', on); r.addEventListener('pointerleave', off); r.addEventListener('blur', off);
+    svg.append(r);
+  });
+  host.append(svg);
+}
+function barList(host, items, { limit = 8, total, mono = false } = {}) {
+  put(host, );
+  if (!items.length) { host.append(h('p', { class: 'empty' }, '이 조건에 맞는 이벤트가 없어요.')); return; }
+  const shown = items.slice(0, limit), max = shown[0].value;
+  host.append(h('ol', { class: 'bars' }, shown.map(d => {
+    const li = h('li', { tabindex: 0, 'aria-label': `${d.label} ${d.value}건` },
+      h('span', { class: 'bl' + (mono ? ' mono' : ''), title: d.label }, d.label),
+      h('span', { class: 'track' }, h('span', { class: 'fill', style: { '--p': String(d.value / max) } }), h('span', { class: 'bv' }, fmtN(d.value))));
+    const on = () => { const b = li.querySelector('.fill').getBoundingClientRect(); showTip(b.right, b.top, `${fmtN(d.value)}건 (${pct(d.value, total)}%)`, d.label); };
+    li.addEventListener('pointerenter', on); li.addEventListener('focus', on); li.addEventListener('pointerleave', hideTip); li.addEventListener('blur', hideTip);
+    return li;
+  })));
+  if (items.length > limit) host.append(h('p', { class: 'bars-more' }, `외 ${items.length - limit}개 항목 ${fmtN(items.slice(limit).reduce((a, d) => a + d.value, 0))}건`));
+}
+
+/* ───────── state & boot ───────── */
+let api = realBackend;
+const state = {
+  me: null, customers: [], monthEvents: [], heldMails: [], lookup: '', custQuery: '',
+  stats: { preset: 'm12', from: '', to: '', customerId: '', action: '', page: 1, cur: [], prev: [], range: [] },
+  mails: { customerId: '', type: '', status: '', period: '', q: '', page: 1, selectedId: null, draft: null, data: null }
+};
+let current = null;
+
+async function boot() {
+  const qp = new URLSearchParams(location.search);
+  let demoReason = null;
+  if ((qp.get('demo') === '1' && CONFIG.demo !== false) || CONFIG.demo === true || location.protocol === 'file:') demoReason = '데모 모드예요. 실제 메일과 연결되지 않은 예시 데이터를 보여주고 있어요.';
+  if (!demoReason) {
+    try { state.me = await api.me(); try { sessionStorage.removeItem(SSO_KEY); } catch (x) {} }
+    catch (e) {
+      if (e.status === 401) {
+        if (ssoLoop) fatal(new Error('포털에는 로그인되어 있지만 이 페이지가 로그인을 확인하지 못했어요. 서버 함수 c1report의 배포와 설정(Verify JWT 끄기)을 확인하세요.'));
+        return;
+      }
+      if (CONFIG.demo === 'auto' && e.status !== 403) demoReason = 'API에 연결되지 않아 예시 데이터를 보여주고 있어요. 포탈에 올리고 API를 연결하면 실제 데이터로 바뀝니다.';
+      else return fatal(e);
+    }
+  }
+  if (demoReason) {
+    api = createDemoBackend();
+    state.me = await api.me();
+    const b = $('#demoBanner'); put(b.firstElementChild, icon('alert'), demoReason); b.hidden = false;
+  }
+  renderWho();
+  try { await refreshCore(); } catch (e) { return fatal(e); }
+  document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => { location.hash = t.dataset.view; }));
+  $('.tabs').addEventListener('keydown', e => {
+    if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+    const tabs = [...document.querySelectorAll('.tab')], i = tabs.indexOf(document.activeElement);
+    const n = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length]; n.focus(); n.click();
+  });
+  window.addEventListener('hashchange', route);
+  let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (current === 'stats') drawStats(); }, 150); });
+  route();
+}
+function fatal(e) {
+  put($('main'), h('div', { class: 'panel fatal' }, h('h2', null, '화면을 불러오지 못했어요'), h('p', { class: 'muted', style: { marginTop: '8px' } }, e.message || String(e)), h('button', { class: 'btn', style: { marginTop: '16px' }, onclick: () => location.reload() }, '다시 불러오기')));
+}
+function renderWho() {
+  const me = state.me;
+  put($('#who'), h('span', { class: 'avatar', 'aria-hidden': 'true' }, (me.name || '?').slice(0, 1)), h('span', null, h('b', null, me.name), ` (${me.role === 'admin' ? '관리자' : '조회 전용'})`));
+}
+async function refreshCore() {
+  const cur = curYM();
+  const [customers, monthEvents, held] = await Promise.all([api.listCustomers(), api.listEvents({ from: cur, to: cur }), api.listMails({ status: 'held', page: 1, pageSize: 1000 })]);
+  state.customers = customers; state.monthEvents = monthEvents; state.heldMails = held.items;
+  const badge = $('#heldBadge');
+  const ips = new Set(held.items.map(m => m.dstIp));
+  badge.hidden = !ips.size; badge.textContent = ips.size; badge.setAttribute('aria-label', `발송 보류 IP ${ips.size}개`);
+}
+function route() {
+  const v = ['mapping', 'stats', 'mails'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'mapping';
+  current = v;
+  document.querySelectorAll('.tab').forEach(t => { const on = t.dataset.view === v; t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1; });
+  document.querySelectorAll('.view').forEach(x => { x.hidden = x.id !== 'view-' + v; });
+  hideTip();
+  if (v === 'mapping') renderMapping();
+  if (v === 'stats') renderStatsShell();
+  if (v === 'mails') renderMailsShell();
+}
+
+/* ───────── toast & confirm ───────── */
+let toastT;
+function toast(msg, kind) { const t = $('#toast'); t.textContent = msg; t.className = 'toast' + (kind ? ' ' + kind : ''); t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 3800); }
+function confirmDialog({ title, body, ok, danger }) {
+  const d = $('#dlgConfirm');
+  $('#confirmTitle').textContent = title;
+  put($('#confirmBody'), ...[].concat(body));
+  const okBtn = $('#confirmOk'); okBtn.textContent = ok; okBtn.className = 'btn ' + (danger ? 'danger' : 'primary');
+  return new Promise(res => {
+    const done = v => { okBtn.onclick = null; $('#confirmCancel').onclick = null; d.onclose = null; if (d.open) d.close(); res(v); };
+    okBtn.onclick = () => done(true); $('#confirmCancel').onclick = () => done(false); d.onclose = () => done(false);
+    d.showModal(); $('#confirmCancel').focus();
+  });
+}
+document.querySelectorAll('dialog [data-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
+async function run(btn, fn) { if (btn) btn.disabled = true; try { return await fn(); } catch (e) { toast(e.message || '요청을 처리하지 못했어요.', 'crit'); } finally { if (btn) btn.disabled = false; } }
+
+/* ───────── 1. 고객사 IP 매칭 ───────── */
+function renderMapping() {
+  const root = $('#view-mapping');
+  const isAdmin = state.me.role === 'admin';
+  const input = h('input', { id: 'lookupIp', class: 'lookup-input', type: 'text', inputmode: 'decimal', autocomplete: 'off', spellcheck: 'false', placeholder: '203.0.113.10', 'aria-describedby': 'lookupHint' });
+  input.value = state.lookup;
+  const result = h('div', { class: 'route-wrap', 'aria-live': 'polite' });
+  input.addEventListener('input', () => { state.lookup = input.value.trim(); drawLookup(result); });
+  const tableHost = h('div');
+  const search = h('input', { class: 'input', type: 'search', placeholder: '고객사, IP, 메일 주소로 찾기', 'aria-label': '고객사 검색', style: { width: '240px', maxWidth: '100%' } });
+  search.value = state.custQuery;
+  search.addEventListener('input', () => { state.custQuery = search.value.trim(); drawCustomerTable(tableHost); });
+  put(root, 
+    h('section', { class: 'panel lookup' },
+      h('label', { for: 'lookupIp' }, '목적지 IP로 고객사 찾기'),
+      h('p', { class: 'hint', id: 'lookupHint' }, '싸이버원 보고서의 목적지 IP를 넣으면 어느 고객사로 통보되는지 보여줘요.'),
+      input, result),
+    heldPanel(),
+    h('section', { class: 'panel' },
+      h('div', { class: 'panel-head' },
+        h('h2', null, '등록된 고객사', h('span', { class: 'count' }, fmtN(state.customers.length))),
+        h('span', { class: 'spacer' }), search,
+        isAdmin ? h('button', { class: 'btn primary', onclick: () => openCustomerDialog(null) }, icon('plus'), '고객사 등록') : h('span', { class: 'muted', style: { fontSize: '13px' } }, '조회 전용 권한이라 수정할 수 없어요')),
+      tableHost)
+  );
+  drawLookup(result);
+  drawCustomerTable(tableHost);
+}
+function drawLookup(box) {
+  put(box, );
+  const v = state.lookup;
+  if (!v) {
+    const recent = [...new Set(state.monthEvents.slice().sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)).map(e => e.dstIp))].slice(0, 6);
+    if (recent.length) box.append(h('div', { class: 'recent' }, h('span', { class: 'muted' }, '이번 달 이벤트의 목적지 IP'), recent.map(ip => h('button', { type: 'button', class: 'ipchip', onclick: () => { state.lookup = ip; $('#lookupIp').value = ip; drawLookup(box); } }, ip))));
+    return;
+  }
+  if (!IP_RE.test(v)) { box.append(h('p', { class: 'lookup-msg' }, 'IP 주소 형식이 아니에요. 예: 203.0.113.10')); return; }
+  const m = matchIp(v);
+  const isAdmin = state.me.role === 'admin';
+  const held = state.heldMails.filter(x => x.dstIp === v).length;
+  let dest;
+  if (m && m.customer.active) {
+    dest = h('div', { class: 'dest' }, h('div', { class: 'dest-name' }, m.customer.name),
+      h('div', { class: 'dest-meta' }, '일치한 규칙', h('span', { class: 'ipchip', style: { margin: 0 } }, m.rule.norm)),
+      h('div', { class: 'dest-meta' }, '받는 사람 ' + m.customer.to.join(', ')),
+      held && isAdmin ? h('button', { class: 'btn small', onclick: e => releaseHeld(v, e.currentTarget) }, icon('send', 14), `보류된 통보 ${held}건 보내기`) : null);
+  } else if (m) {
+    dest = h('div', { class: 'dest' }, h('div', { class: 'dest-name off' }, m.customer.name),
+      h('div', { class: 'dest-meta' }, h('span', { class: 'st warn' }, icon('pause', 12), '사용 중지'), '이 고객사로 가는 이벤트는 보내지 않고 보류해요.'));
+  } else {
+    dest = h('div', { class: 'dest' }, h('div', { class: 'dest-name none' }, '매칭된 고객사 없음'),
+      h('div', { class: 'dest-meta' }, held ? `이 IP로 들어온 이벤트 ${held}건이 발송 보류 중이에요.` : '이 IP로 이벤트가 들어오면 고객사를 등록할 때까지 발송 보류돼요.'),
+      isAdmin ? h('button', { class: 'btn small primary', onclick: () => openCustomerDialog(null, { ips: [v] }) }, icon('plus', 14), '이 IP로 고객사 등록') : null);
+  }
+  box.append(h('div', { class: 'route' }, h('div', { class: 'route-ip' }, v), h('div', { class: 'wire' + (m && m.customer.active ? '' : ' broken'), 'aria-hidden': 'true' }), dest));
+}
+function heldPanel() {
+  const held = state.heldMails;
+  if (!held.length) return null;
+  const isAdmin = state.me.role === 'admin';
+  const groups = new Map();
+  held.forEach(m => { const g = groups.get(m.dstIp) || { ip: m.dstIp, n: 0, last: '', hosts: new Set() }; g.n++; if (m.createdAt > g.last) g.last = m.createdAt; if (m.host && m.host !== '-') g.hosts.add(m.host); groups.set(m.dstIp, g); });
+  const rows = [...groups.values()].sort((a, b) => b.last.localeCompare(a.last)).map(g => {
+    const m = matchIp(g.ip);
+    let now, act = null;
+    if (m && m.customer.active) { now = h('span', null, h('b', null, m.customer.name), '에 매칭돼요'); if (isAdmin) act = h('button', { class: 'btn small primary', onclick: e => releaseHeld(g.ip, e.currentTarget) }, icon('send', 14), `${g.n}건 보내기`); }
+    else if (m) now = h('span', { class: 'muted' }, `${m.customer.name} (사용 중지)`);
+    else { now = h('span', { class: 'st crit' }, icon('x', 12), '매칭 없음'); if (isAdmin) act = h('button', { class: 'btn small', onclick: () => openCustomerDialog(null, { ips: [g.ip], hosts: [...g.hosts] }) }, '고객사 등록'); }
+    return h('tr', null,
+      h('td', null, h('span', { class: 'mono' }, g.ip)),
+      h('td', null, [...g.hosts].length ? [...g.hosts].map(x => h('div', { class: 'mono', style: { fontSize: '12.5px' } }, x)) : h('span', { class: 'muted' }, '-')),
+      h('td', { class: 'num' }, fmtN(g.n) + '건'),
+      h('td', { class: 'num' }, fmtDT(g.last)),
+      h('td', null, now),
+      h('td', { class: 'num' }, act));
+  });
+  return h('section', { class: 'panel held' },
+    h('div', { class: 'panel-head' }, h('span', { class: 'ico-crit' }, icon('pause', 18)), h('h2', null, '발송 보류 중인 이벤트', h('span', { class: 'count' }, `${fmtN(held.length)}건`)),
+      h('p', null, '목적지 IP에 맞는 고객사가 없어서 아직 보내지 않은 통보예요. 보고서의 호스트를 참고해 고객사를 등록하면 보낼 수 있어요.')),
+    h('div', { class: 'scroll-x' }, h('table', { class: 'grid wide' },
+      h('thead', null, h('tr', null, h('th', null, '목적지 IP'), h('th', null, '보고서의 호스트'), h('th', { class: 'num' }, '보류'), h('th', { class: 'num' }, '최근 발생'), h('th', null, '지금 매칭'), h('th', null, h('span', { class: 'sr' }, '작업')))),
+      h('tbody', null, rows))));
+}
+function drawCustomerTable(host) {
+  const q = state.custQuery.toLowerCase();
+  const isAdmin = state.me.role === 'admin';
+  const monthCount = new Map(); state.monthEvents.forEach(e => { if (e.customerId) monthCount.set(e.customerId, (monthCount.get(e.customerId) || 0) + 1); });
+  const list = state.customers.filter(c => !q || [c.name, c.memo, ...c.ips, ...(c.hosts || []), ...c.to].some(x => x && x.toLowerCase().includes(q)))
+    .sort((a, b) => (b.active - a.active) || a.name.localeCompare(b.name, 'ko'));
+  if (!list.length) { put(host, h('p', { class: 'empty' }, state.customers.length ? '검색어에 맞는 고객사가 없어요.' : '아직 등록된 고객사가 없어요. 고객사를 등록하면 목적지 IP로 통보할 곳을 찾을 수 있어요.')); return; }
+  put(host, h('div', { class: 'scroll-x' }, h('table', { class: 'grid wide' },
+    h('thead', null, h('tr', null, h('th', null, '고객사'), h('th', null, '목적지 IP'), h('th', null, '통보 받는 사람'), h('th', { class: 'num' }, '이번 달 이벤트'), h('th', null, '상태'), isAdmin ? h('th', null, h('span', { class: 'sr' }, '작업')) : null)),
+    h('tbody', null, list.map(c => h('tr', null,
+      h('td', null, h('div', { class: 'name' }, c.name), (c.hosts || []).length ? h('div', { class: 'sub mono' }, c.hosts.join(', ')) : null, c.memo ? h('div', { class: 'sub' }, c.memo) : null),
+      h('td', null, c.ips.map(r => h('span', { class: 'ipchip' }, r))),
+      h('td', null, h('div', null, c.to[0]), c.to.length > 1 ? h('div', { class: 'sub' }, `외 ${c.to.length - 1}명`) : null, c.cc && c.cc.length ? h('div', { class: 'sub' }, `참조 ${c.cc.length}명`) : null),
+      h('td', { class: 'num' }, fmtN(monthCount.get(c.id) || 0)),
+      h('td', null, c.active ? h('span', { class: 'st good' }, icon('check', 12), '사용') : h('span', { class: 'st mute' }, icon('pause', 12), '중지')),
+      isAdmin ? h('td', { class: 'num', style: { whiteSpace: 'nowrap' } },
+        h('button', { class: 'btn quiet small', onclick: () => openCustomerDialog(c), 'aria-label': `${c.name} 수정` }, icon('edit', 14), '수정'),
+        h('button', { class: 'btn quiet small', onclick: () => deleteCustomer(c), 'aria-label': `${c.name} 삭제` }, icon('trash', 14), '삭제')) : null))))));
+}
+
+/* customer dialog */
+const custForm = $('#custForm');
+function readRules() {
+  const others = state.customers.filter(c => c.id !== custForm.elements.id.value);
+  const lines = custForm.elements.ips.value.split('\n').map(x => x.trim()).filter(Boolean);
+  const seen = new Set();
+  return lines.map(raw => {
+    const r = parseRule(raw);
+    if (r.error) return r;
+    if (seen.has(r.norm)) return { ...r, error: '같은 항목이 두 번 들어 있어요' };
+    seen.add(r.norm);
+    for (const c of others) for (const o of rulesOf(c)) if (r.start <= o.end && o.start <= r.end) return { ...r, error: `${c.name}의 ${o.norm}와 겹쳐요` };
+    return r;
+  });
+}
+function drawRules() {
+  const list = $('#ruleList'); put(list, );
+  readRules().forEach(r => list.append(h('div', { class: r.error ? 'bad' : 'ok' }, h('span', { class: 'mono' }, r.raw), ' ',
+    r.error ? r.error : r.size > 1 ? `${r.fixed ? r.norm + '로 맞춰 저장, ' : ''}${fmtN(r.size)}개 주소 (${intToIp(r.start)} ~ ${intToIp(r.end)})` : 'IP 1개')));
+}
+custForm.elements.ips.addEventListener('input', drawRules);
+function openCustomerDialog(c, preset = {}) {
+  const f = custForm.elements;
+  custForm.reset();
+  custForm.querySelectorAll('[data-err]').forEach(e => { e.textContent = ''; });
+  custForm.querySelectorAll('[aria-invalid]').forEach(e => e.removeAttribute('aria-invalid'));
+  f.id.value = c ? c.id : '';
+  f.name.value = c ? c.name : '';
+  f.ips.value = (c ? c.ips : preset.ips || []).join('\n');
+  f.hosts.value = (c ? c.hosts || [] : preset.hosts || []).join(', ');
+  f.to.value = c ? c.to.join(', ') : '';
+  f.cc.value = c ? (c.cc || []).join(', ') : '';
+  f.reportTo.value = c ? (c.reportTo || []).join(', ') : '';
+  f.memo.value = c ? c.memo || '' : '';
+  f.active.checked = c ? c.active : true;
+  $('#custTitle').textContent = c ? `${c.name} 수정` : '고객사 등록';
+  $('#custSubmit').textContent = c ? '변경 저장' : '고객사 등록';
+  drawRules();
+  $('#dlgCustomer').showModal();
+  f.name.focus();
+}
+custForm.addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const f = custForm.elements;
+  const errs = {};
+  const name = f.name.value.trim();
+  if (!name) errs.name = '고객사명을 적어주세요.';
+  else if (state.customers.some(c => c.name === name && c.id !== f.id.value)) errs.name = '같은 이름의 고객사가 이미 있어요.';
+  const rules = readRules();
+  if (!rules.length) errs.ips = '목적지 IP를 하나 이상 적어주세요.';
+  else if (rules.some(r => r.error)) errs.ips = '빨간색으로 표시된 줄을 고쳐주세요.';
+  const mails = k => splitList(f[k].value);
+  const badMail = k => mails(k).find(x => !EMAIL_RE.test(x));
+  if (!mails('to').length) errs.to = '통보 받을 메일 주소를 하나 이상 적어주세요.';
+  for (const k of ['to', 'cc', 'reportTo']) { const b = badMail(k); if (b) errs[k] = `메일 주소 형식이 아니에요: ${b}`; }
+  custForm.querySelectorAll('[data-err]').forEach(e => { e.textContent = errs[e.dataset.err] || ''; });
+  for (const k of ['name', 'ips', 'to', 'cc', 'reportTo']) { if (errs[k]) f[k].setAttribute('aria-invalid', 'true'); else f[k].removeAttribute('aria-invalid'); }
+  const first = ['name', 'ips', 'to', 'cc', 'reportTo'].find(k => errs[k]);
+  if (first) { f[first].focus(); return; }
+  const data = { id: f.id.value || undefined, name, ips: rules.map(r => r.norm), hosts: splitList(f.hosts.value), to: mails('to'), cc: mails('cc'), reportTo: mails('reportTo'), memo: f.memo.value.trim(), active: f.active.checked };
+  await run($('#custSubmit'), async () => {
+    await api.saveCustomer(data);
+    $('#dlgCustomer').close();
+    await refreshCore();
+    toast(data.id ? `${name} 변경 내용을 저장했어요.` : `${name}을(를) 등록했어요.`);
+    renderMapping();
+  });
+});
+async function deleteCustomer(c) {
+  const ok = await confirmDialog({ title: `${c.name}을(를) 삭제할까요?`, ok: '고객사 삭제', danger: true,
+    body: [h('p', null, '삭제하면 아래 IP로 들어오는 이벤트는 고객사를 다시 등록할 때까지 발송 보류돼요. 지난 발송 내역은 그대로 남아요.'), h('p', { style: { marginTop: '8px' } }, c.ips.map(r => h('span', { class: 'ipchip' }, r)))] });
+  if (!ok) return;
+  await run(null, async () => { await api.deleteCustomer(c.id); await refreshCore(); toast(`${c.name}을(를) 삭제했어요.`); renderMapping(); });
+}
+async function releaseHeld(ip, btn) {
+  const m = matchIp(ip); if (!m) return;
+  const n = state.heldMails.filter(x => x.dstIp === ip).length;
+  const ok = await confirmDialog({ title: `보류된 통보 ${n}건을 보낼까요?`, ok: `${n}건 보내기`,
+    body: [h('p', null, `목적지 IP ${ip}로 들어와 보류된 이벤트 통보를 ${m.customer.name}에 보냅니다.`), h('ul', null, h('li', null, '받는 사람: ' + m.customer.to.join(', ')), m.customer.cc && m.customer.cc.length ? h('li', null, '참조: ' + m.customer.cc.join(', ')) : null)] });
+  if (!ok) return;
+  await run(btn, async () => { const r = await api.releaseHeld(ip); await refreshCore(); toast(`${r.customerName}에 통보 ${r.sent}건을 보냈어요.`); if (current === 'mapping') renderMapping(); else loadMails(); });
+}
+
+/* ───────── 2. 통계 ───────── */
+const PRESETS = [['m0', '이번 달'], ['m1', '지난 달'], ['m3', '최근 3개월'], ['m6', '최근 6개월'], ['m12', '최근 12개월'], ['custom', '직접 선택']];
+function presetRange(p) {
+  const c = curYM();
+  return { m0: [c, c], m1: [ymAdd(c, -1), ymAdd(c, -1)], m3: [ymAdd(c, -2), c], m6: [ymAdd(c, -5), c], m12: [ymAdd(c, -11), c] }[p];
+}
+function renderStatsShell() {
+  const st = state.stats, root = $('#view-stats');
+  const preset = h('select', { class: 'input', id: 's-preset' }, PRESETS.map(([v, l]) => h('option', { value: v }, l)));
+  preset.value = st.preset;
+  const [df, dt] = st.preset === 'custom' ? [st.from, st.to] : presetRange(st.preset);
+  const from = h('input', { class: 'input', type: 'month', id: 's-from', max: curYM(), value: df });
+  const to = h('input', { class: 'input', type: 'month', id: 's-to', max: curYM(), value: dt });
+  const cust = h('select', { class: 'input', id: 's-cust' }, h('option', { value: '' }, '전체 고객사'), state.customers.map(c => h('option', { value: c.id }, c.name + (c.active ? '' : ' (중지)'))));
+  cust.value = st.customerId;
+  const act = h('select', { class: 'input', id: 's-act' }, h('option', { value: '' }, '전체'), h('option', { value: 'Deny' }, '차단'), h('option', { value: 'Detect' }, '탐지만 됨'));
+  act.value = st.action;
+  const customBox = [h('div', { class: 'field' }, h('label', { for: 's-from' }, '시작 월'), from), h('div', { class: 'field' }, h('label', { for: 's-to' }, '끝 월'), to)];
+  const toggleCustom = () => customBox.forEach(x => { x.hidden = preset.value !== 'custom'; });
+  preset.addEventListener('change', () => { st.preset = preset.value; if (st.preset !== 'custom') { const [a, b] = presetRange(st.preset); from.value = a; to.value = b; } else { st.from = from.value; st.to = to.value; } toggleCustom(); st.page = 1; loadStats(); });
+  [from, to].forEach(x => x.addEventListener('change', () => { if (!from.value || !to.value) return; if (from.value > to.value) [from.value, to.value] = [to.value, from.value]; st.from = from.value; st.to = to.value; st.page = 1; loadStats(); }));
+  cust.addEventListener('change', () => { st.customerId = cust.value; st.page = 1; drawStats(); });
+  act.addEventListener('change', () => { st.action = act.value; st.page = 1; drawStats(); });
+  toggleCustom();
+  put(root, 
+    h('div', { class: 'filters', role: 'group', 'aria-label': '통계 조건' },
+      h('div', { class: 'field' }, h('label', { for: 's-preset' }, '기간'), preset), customBox,
+      h('div', { class: 'field' }, h('label', { for: 's-cust' }, '고객사'), cust),
+      h('div', { class: 'field' }, h('label', { for: 's-act' }, '탐지 결과'), act),
+      h('button', { class: 'btn push', onclick: exportCsv }, icon('dl'), 'CSV 내려받기')),
+    h('div', { id: 'statsBody', class: 'view' }));
+  loadStats();
+}
+let statsReq = 0;
+async function loadStats() {
+  const st = state.stats;
+  const [from, to] = st.preset === 'custom' ? [st.from, st.to] : presetRange(st.preset);
+  const L = ymRange(from, to).length;
+  const body = $('#statsBody'); body.classList.add('loading');
+  const req = ++statsReq;
+  try {
+    const [cur, prev] = await Promise.all([api.listEvents({ from, to }), api.listEvents({ from: ymAdd(from, -L), to: ymAdd(from, -1) })]);
+    if (req !== statsReq) return;
+    Object.assign(st, { cur, prev, range: [from, to] });
+    drawStats();
+  } catch (e) { toast(e.message, 'crit'); }
+  finally { if (req === statsReq) body.classList.remove('loading'); }
+}
+const statFilter = list => list.filter(e => (!state.stats.customerId || e.customerId === state.stats.customerId) && (!state.stats.action || e.action === state.stats.action));
+const custName = id => (state.customers.find(c => c.id === id) || {}).name || (id ? '삭제된 고객사' : '고객사 미지정');
+function drawStats() {
+  const st = state.stats, body = $('#statsBody');
+  if (!body || !st.range.length) return;
+  hideTip();
+  const ev = statFilter(st.cur), prev = statFilter(st.prev);
+  const [from, to] = st.range, months = ymRange(from, to);
+  const n = ev.length, deny = ev.filter(e => e.action === 'Deny').length;
+  const sent = ev.filter(e => e.notice && e.notice.status === 'sent').length;
+  const notSent = ev.filter(e => e.notice && e.notice.status !== 'sent').length;
+  const periodLabel = months.length === 1 ? ymLabel(from) : `${ymLabel(from)} ~ ${ymLabel(to)}`;
+  const d = n - prev.length, dp = prev.length ? Math.round(d / prev.length * 100) : null;
+  const delta = !prev.length ? h('div', { class: 'foot' }, `직전 ${months.length}개월 데이터가 없어 비교하지 않았어요`) : h('div', { class: 'foot' }, h('span', { class: 'delta ' + (d > 0 ? 'bad' : d < 0 ? 'good' : '') }, d === 0 ? '변화 없음' : `${d > 0 ? '▲' : '▼'} ${fmtN(Math.abs(d))}건${dp != null ? ` (${Math.abs(dp)}%)` : ''}`), ` 직전 ${months.length}개월 대비`);
+  const kpis = h('div', { class: 'kpis' },
+    h('div', { class: 'kpi hero' }, h('div', { class: 'label' }, '탐지 이벤트'), h('div', { class: 'value' }, fmtN(n)), delta),
+    h('div', { class: 'kpi' }, h('div', { class: 'label' }, '차단 비율'), h('div', { class: 'value' }, n ? pct(deny, n) + '%' : '-'), h('div', { class: 'foot' }, `차단 ${fmtN(deny)}건, 탐지만 ${fmtN(n - deny)}건`)),
+    h('div', { class: 'kpi' }, h('div', { class: 'label' }, '고객사 통보 발송'), h('div', { class: 'value' }, fmtN(sent)), h('div', { class: 'foot' }, n ? `이벤트의 ${pct(sent, n)}%` : '-')),
+    h('div', { class: 'kpi' }, h('div', { class: 'label' }, '보류 또는 실패'), h('div', { class: 'value' }, fmtN(notSent)),
+      h('div', { class: 'foot' }, notSent ? h('a', { href: '#mails', onclick: () => { Object.assign(state.mails, { status: ev.some(e => e.notice && e.notice.status === 'held') ? 'held' : 'failed', customerId: '', type: 'event', q: '', page: 1, selectedId: null }); } }, '발송 내역에서 확인') : '모두 보냈어요')));
+  // trend
+  let trend, trendTitle;
+  if (months.length === 1) {
+    const days = from === curYM() ? new Date().getDate() : daysIn(from);
+    const c = Array(days).fill(0); ev.forEach(e => { const i = Number(e.occurredAt.slice(8, 10)) - 1; if (i < days) c[i]++; });
+    trend = c.map((v, i) => ({ label: String(i + 1), tip: `${Number(from.slice(5))}월 ${i + 1}일`, value: v }));
+    trendTitle = '일별 탐지 추이';
+  } else {
+    const m = new Map(months.map(x => [x, 0])); ev.forEach(e => { const k = e.occurredAt.slice(0, 7); if (m.has(k)) m.set(k, m.get(k) + 1); });
+    trend = [...m].map(([k, v]) => ({ label: months.length > 12 || k.endsWith('-01') || k === months[0] ? `${k.slice(2, 4)}.${k.slice(5)}` : ymShort(k), tip: ymLabel(k), value: v }));
+    trendTitle = '월별 탐지 추이';
+  }
+  const trendHost = h('div', { class: 'chart-host' });
+  const byCust = st.customerId ? countBy(ev, e => e.dstIp).map(x => ({ label: x.key, value: x.value })) : countBy(ev, e => custName(e.customerId)).map(x => ({ label: x.key, value: x.value }));
+  const h1 = h('div', { class: 'chart-host' }), h2 = h('div', { class: 'chart-host' }), h3 = h('div', { class: 'chart-host' });
+  const srcRows = countBy(ev, e => e.srcIp).slice(0, 10).map(x => { const list = ev.filter(e => e.srcIp === x.key); return { ip: x.key, n: x.value, country: list[0].srcCountry, custs: new Set(list.map(e => e.customerId)).size, last: list.reduce((a, e) => e.occurredAt > a ? e.occurredAt : a, '') }; });
+  const evPanel = h('section', { class: 'panel' });
+  put(body, kpis,
+    h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h3', null, trendTitle), h('span', { class: 'muted', style: { fontSize: '13px' } }, `${periodLabel}, ${st.customerId ? custName(st.customerId) : '전체 고객사'}`)), trendHost),
+    h('div', { class: 'two' },
+      h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h3', null, st.customerId ? '대상 서버별 이벤트' : '고객사별 이벤트')), h1),
+      h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h3', null, '공격 유형별 이벤트')), h2)),
+    h('div', { class: 'two' },
+      h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h3', null, '출발지 국가별 이벤트')), h3),
+      h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h3', null, '공격이 많았던 출발지 IP')),
+        srcRows.length ? h('div', { class: 'scroll-x' }, h('table', { class: 'grid' },
+          h('thead', null, h('tr', null, h('th', null, '출발지 IP'), h('th', null, '국가'), h('th', { class: 'num' }, '이벤트'), h('th', { class: 'num' }, '대상 고객사'), h('th', { class: 'num' }, '최근'))),
+          h('tbody', null, srcRows.map(r => h('tr', null, h('td', null, h('span', { class: 'mono' }, r.ip)), h('td', null, countryKo(r.country)), h('td', { class: 'num' }, fmtN(r.n)), h('td', { class: 'num' }, fmtN(r.custs)), h('td', { class: 'num' }, fmtDT(r.last).slice(5))))))) : h('p', { class: 'empty' }, '이 조건에 맞는 이벤트가 없어요.'))),
+    evPanel);
+  columnChart(trendHost, trend, `${trendTitle}, ${periodLabel}`);
+  barList(h1, byCust, { total: n, mono: !!st.customerId });
+  barList(h2, countBy(ev, e => e.name).map(x => ({ label: x.key, value: x.value })), { total: n });
+  barList(h3, countBy(ev, e => countryKo(e.srcCountry)).map(x => ({ label: x.key, value: x.value })), { total: n });
+  drawEventTable(evPanel, ev);
+}
+function drawEventTable(panel, ev) {
+  const st = state.stats, size = 15;
+  const list = ev.slice().sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+  const pages = Math.max(1, Math.ceil(list.length / size)); st.page = Math.min(st.page, pages);
+  const rows = list.slice((st.page - 1) * size, st.page * size);
+  const noticeChip = e => e.notice ? statusChip(e.notice.status) : h('span', { class: 'muted' }, '-');
+  put(panel, 
+    h('div', { class: 'panel-head' }, h('h3', null, '이벤트 목록', h('span', { class: 'count' }, fmtN(list.length))), h('span', { class: 'spacer' }), h('span', { class: 'muted', style: { fontSize: '13px' } }, '행을 누르면 싸이버원 보고서의 상세 항목을 볼 수 있어요')),
+    rows.length ? h('div', { class: 'scroll-x' }, h('table', { class: 'grid wide' },
+      h('thead', null, h('tr', null, h('th', null, '발생 시간'), h('th', null, '고객사'), h('th', null, '공격'), h('th', null, '출발지'), h('th', null, '목적지'), h('th', null, '결과'), h('th', null, '통보'))),
+      h('tbody', null, rows.map(e => {
+        const tr = h('tr', { class: 'clickable', tabindex: 0, 'aria-label': `${fmtDT(e.occurredAt)} ${e.name} 상세 보기` },
+          h('td', { class: 'num', style: { textAlign: 'left', whiteSpace: 'nowrap' } }, fmtDT(e.occurredAt)),
+          h('td', { style: { whiteSpace: 'nowrap' } }, e.customerId ? custName(e.customerId) : h('span', { class: 'muted' }, '미지정')),
+          h('td', { style: { whiteSpace: 'nowrap' } }, e.name),
+          h('td', null, h('span', { class: 'mono' }, e.srcIp), h('div', { class: 'sub' }, countryKo(e.srcCountry))),
+          h('td', null, h('span', { class: 'mono' }, e.dstIp)),
+          h('td', null, e.action === 'Deny' ? '차단' : '탐지만 됨'),
+          h('td', null, noticeChip(e)));
+        tr.addEventListener('click', () => openEvent(e)); tr.addEventListener('keydown', k => { if (k.key === 'Enter' || k.key === ' ') { k.preventDefault(); openEvent(e); } });
+        return tr;
+      })))) : h('p', { class: 'empty' }, '이 조건에 맞는 이벤트가 없어요. 기간이나 고객사를 바꿔보세요.'),
+    pages > 1 ? pager(st.page, pages, p => { st.page = p; drawEventTable(panel, ev); }) : null);
+}
+function pager(page, pages, go) {
+  return h('div', { class: 'pager' }, `${fmtN(page)} / ${fmtN(pages)} 페이지`,
+    h('button', { class: 'btn small', disabled: page <= 1, onclick: () => go(page - 1) }, '이전'),
+    h('button', { class: 'btn small', disabled: page >= pages, onclick: () => go(page + 1) }, '다음'));
+}
+function exportCsv() {
+  const ev = statFilter(state.stats.cur);
+  const cols = [['발생시간', e => e.occurredAt], ['티켓번호', e => e.ticket], ['고객사', e => e.customerId ? custName(e.customerId) : ''], ['공격', e => e.name], ['공격분류', e => e.category], ['공격유형', e => e.attackType], ['탐지구분', e => e.action],
+    ['출발지IP', e => e.srcIp], ['출발지국가', e => e.srcCountry], ['목적지IP', e => e.dstIp], ['목적지포트', e => e.dstPort], ['호스트', e => e.host], ['URI', e => e.uri], ['탐지장비', e => e.device], ['탐지명', e => e.signature], ['통보', e => e.notice ? ST[e.notice.status][2] : '']];
+  const cell = v => { const t = String(v ?? ''); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+  const csv = '﻿' + [cols.map(c => c[0]).join(','), ...ev.map(e => cols.map(c => cell(c[1](e))).join(','))].join('\r\n');
+  const a = h('a', { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })), download: `싸이버원_이벤트_${state.stats.range.join('_')}.csv` });
+  document.body.append(a); a.click(); a.remove();
+  toast(`이벤트 ${fmtN(ev.length)}건을 CSV로 내려받았어요.`);
+}
+
+/* event drawer */
+let lastFocus = null;
+function openEvent(e) {
+  lastFocus = document.activeElement;
+  const dr = $('#drawer');
+  const row = (k, v) => [h('dt', null, k), h('dd', null, v)];
+  put(dr, 
+    h('div', { class: 'drawer-head' }, h('div', null, h('div', { class: 'muted mono', style: { fontSize: '12px' } }, e.ticket), h('h2', { id: 'drawerTitle' }, e.name)),
+      h('button', { class: 'btn quiet small', onclick: closeEvent, 'aria-label': '닫기' }, icon('close'))),
+    h('dl', null,
+      row('발생 시간', fmtDT(e.occurredAt)),
+      row('통보 고객사', e.customerId ? custName(e.customerId) : h('span', null, statusChip('held'), ' 매칭된 고객사 없음')),
+      row('통보 상태', e.notice ? h('span', null, statusChip(e.notice.status), ' ', h('button', { class: 'btn small', style: { marginLeft: '6px' }, onclick: () => { closeEvent(); Object.assign(state.mails, { selectedId: e.notice.mailId, customerId: '', type: '', status: '', q: e.ticket, page: 1, period: '', reveal: true }); location.hash = 'mails'; } }, '통보 메일 보기')) : '-'),
+      row('공격 분류', `${e.category} / ${e.attackType}`),
+      row('탐지 결과', e.action === 'Deny' ? '차단 (Deny)' : '탐지만 됨 (Detect)'),
+      row('탐지 장비', e.device), row('탐지명', e.signature),
+      row('출발지', h('span', null, h('span', { class: 'mono' }, `${e.srcIp}:${e.srcPort}`), ` ${countryKo(e.srcCountry)}`)),
+      row('목적지', h('span', null, h('span', { class: 'mono' }, `${e.dstIp}:${e.dstPort}`), ` ${countryKo(e.dstCountry)}`)),
+      row('평판 정보', e.reputation ? `${e.reputation.source}: ${e.reputation.reason}` : '-'),
+      row('호스트', h('span', { class: 'mono' }, e.host || '-')), row('URI', h('span', { class: 'mono' }, e.uri || '-')),
+      row('이벤트 설명', e.description), row('권고 사항', e.recommendation), row('조치 내역', e.response),
+      row('상세 요청', e.detail && e.detail !== '-' ? h('pre', null, e.detail) : '-'),
+      row('원본 제목', e.sourceSubject || '-')));
+  dr.classList.add('open'); dr.setAttribute('aria-hidden', 'false'); $('#scrim').hidden = false; dr.focus();
+}
+function closeEvent() { const dr = $('#drawer'); dr.classList.remove('open'); dr.setAttribute('aria-hidden', 'true'); $('#scrim').hidden = true; if (lastFocus) lastFocus.focus(); }
+$('#scrim').addEventListener('click', closeEvent);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#drawer').classList.contains('open')) closeEvent(); });
+
+/* ───────── 3. 발송 내역 & 리포트 뷰어 ───────── */
+function renderMailsShell() {
+  const f = state.mails, root = $('#view-mails');
+  const type = h('select', { class: 'input', id: 'ml-type' }, h('option', { value: '' }, '전체'), h('option', { value: 'event' }, '이벤트 통보'), h('option', { value: 'monthly' }, '월간 보고서'));
+  const status = h('select', { class: 'input', id: 'ml-status' }, h('option', { value: '' }, '전체'), ['sent', 'held', 'failed'].map(k => h('option', { value: k }, ST[k][2])));
+  const period = h('select', { class: 'input', id: 'ml-period' }, h('option', { value: '' }, '전체 기간'), PRESETS.filter(p => p[0] !== 'custom').map(([v, l]) => h('option', { value: v }, l)));
+  const q = h('input', { class: 'input', id: 'ml-q', type: 'search', placeholder: '제목, 참조 번호, IP, 메일 주소' });
+  type.value = f.type; status.value = f.status; period.value = f.period; q.value = f.q;
+  type.addEventListener('change', () => { f.type = type.value; f.page = 1; loadMails(); });
+  status.addEventListener('change', () => { f.status = status.value; f.page = 1; loadMails(); });
+  period.addEventListener('change', () => { f.period = period.value; f.page = 1; loadMails(); });
+  let qt; q.addEventListener('input', () => { clearTimeout(qt); qt = setTimeout(() => { f.q = q.value.trim(); f.page = 1; loadMails(); }, 250); });
+  put(root, 
+    h('div', { class: 'filters', role: 'group', 'aria-label': '발송 내역 조건' },
+      h('div', { class: 'field' }, h('label', { for: 'ml-type' }, '종류'), type),
+      h('div', { class: 'field' }, h('label', { for: 'ml-status' }, '상태'), status),
+      h('div', { class: 'field' }, h('label', { for: 'ml-period' }, '기간'), period),
+      h('div', { class: 'field', style: { flex: '1', minWidth: '200px', maxWidth: '320px' } }, h('label', { for: 'ml-q' }, '찾기'), q),
+      state.me.role === 'admin' ? h('button', { class: 'btn primary push', onclick: openMonthlyDialog }, icon('file'), '월간 보고서 만들기') : null),
+    h('div', { class: 'cchips', id: 'custChips', role: 'group', 'aria-label': '고객사' }),
+    h('div', { class: 'mail-layout' },
+      h('section', { class: 'panel', 'aria-label': '발송 목록' }, h('div', { class: 'panel-head' }, h('h2', null, '발송 내역', h('span', { class: 'count', id: 'mailCount' }))), h('div', { class: 'mail-list', id: 'mailList' }), h('div', { id: 'mailPager' })),
+      h('section', { class: 'panel viewer', id: 'viewer', 'aria-label': '리포트 뷰어' }, h('div', { class: 'viewer-empty' }, '왼쪽 목록에서 메일을 고르면 고객사가 받은 내용 그대로 보여줘요.'))));
+  loadMails();
+}
+let mailsReq = 0;
+async function loadMails() {
+  const f = state.mails;
+  const [from, to] = f.period ? presetRange(f.period) : ['', ''];
+  const req = ++mailsReq;
+  const list = $('#mailList'); if (!list) return;
+  list.classList.add('loading');
+  try {
+    const r = await api.listMails({ customerId: f.customerId, type: f.type, status: f.status, q: f.q, from, to, page: f.page, pageSize: CONFIG.pageSize });
+    if (req !== mailsReq) return;
+    f.data = r;
+    drawMailList();
+    if (f.selectedId && !f.draft) { openMail(f.selectedId, !f.reveal); f.reveal = false; }
+  } catch (e) { toast(e.message, 'crit'); }
+  finally { if (req === mailsReq) list.classList.remove('loading'); }
+}
+function drawMailList() {
+  const f = state.mails, r = f.data;
+  const chips = $('#custChips');
+  const chip = (id, label, n, extra) => { const b = h('button', { type: 'button', class: 'cchip' + (extra || ''), 'aria-pressed': String(f.customerId === id), onclick: () => { f.customerId = id; f.page = 1; loadMails(); } }, label, h('span', null, fmtN(n || 0))); return b; };
+  put(chips, chip('', '전체', r.counts.all),
+    ...state.customers.slice().sort((a, b) => (r.counts.byCustomer[b.id] || 0) - (r.counts.byCustomer[a.id] || 0)).map(c => chip(c.id, c.name, r.counts.byCustomer[c.id])),
+    r.counts.byCustomer._none ? chip('_none', '고객사 미지정', r.counts.byCustomer._none, ' held-chip') : null);
+  $('#mailCount').textContent = fmtN(r.total);
+  const list = $('#mailList');
+  if (!r.items.length) { put(list, h('p', { class: 'empty' }, '조건에 맞는 발송 내역이 없어요. 고객사나 기간을 바꿔보세요.')); put($('#mailPager'), ); return; }
+  put(list, ...r.items.map(m => h('button', { type: 'button', class: 'mail-item', 'aria-current': String(m.id === f.selectedId), 'data-id': m.id, onclick: () => openMail(m.id) },
+    h('div', { class: 'who-line' }, h('b', null, m.customerName || '고객사 미지정'), h('span', { class: 'tag' }, TYPE_LABEL[m.type] + (m.month ? ` ${ymShort(m.month)}` : ''))),
+    h('time', null, fmtDT(m.sentAt || m.createdAt).slice(2)),
+    h('div', { class: 'subj' }, m.subject),
+    h('div', { class: 'meta' }, statusChip(m.status), h('span', { class: 'rcpt' }, m.to && m.to.length ? m.to.join(', ') : m.dstIp ? `목적지 ${m.dstIp}` : '')))));
+  const pages = Math.max(1, Math.ceil(r.total / CONFIG.pageSize));
+  put($('#mailPager'), pages > 1 ? pager(f.page, pages, p => { f.page = p; loadMails(); list.scrollTop = 0; }) : '');
+}
+async function openMail(id, quiet) {
+  const f = state.mails; f.selectedId = id; f.draft = null;
+  document.querySelectorAll('.mail-item').forEach(b => b.setAttribute('aria-current', String(b.dataset.id === id)));
+  const v = $('#viewer'); if (!v) return;
+  try { const m = await api.getMail(id); if (f.selectedId === id) renderViewer(m, !quiet); }
+  catch (e) { if (!quiet) toast(e.message, 'crit'); }
+}
+function renderViewer(m, reveal) {
+  const v = $('#viewer'), isAdmin = state.me.role === 'admin';
+  let showSource = !m.html && !!m.sourceHtml;
+  const frameWrap = h('div', { class: 'frame-wrap' });
+  const draw = () => {
+    put(frameWrap, );
+    const html = showSource ? m.sourceHtml : m.html;
+    if (showSource) frameWrap.append(h('div', { class: 'src-label' }, '싸이버원에서 받은 원본 보고서의 항목이에요. 고객사에는 나가지 않아요.'));
+    if (!html) { frameWrap.append(h('div', { class: 'viewer-empty', style: { minHeight: '260px' } }, '아직 고객사용 메일이 만들어지지 않았어요. 고객사를 등록하면 이 양식으로 보내져요.')); return; }
+    const fr = h('iframe', { title: showSource ? '싸이버원 원본 보고서' : '고객사가 받은 메일', sandbox: 'allow-same-origin allow-modals' });
+    fr.srcdoc = html;
+    fr.addEventListener('load', () => { try { fr.style.height = (fr.contentDocument.documentElement.scrollHeight + 8) + 'px'; } catch (e) {} });
+    frameWrap.append(fr);
+  };
+  const tools = h('div', { class: 'viewer-tools' });
+  const printBtn = h('button', { class: 'btn small', onclick: () => { const fr = frameWrap.querySelector('iframe'); if (fr) { fr.contentWindow.focus(); fr.contentWindow.print(); } } }, icon('print', 14), '인쇄 또는 PDF 저장');
+  if (m.html) tools.append(printBtn);
+  if (m.sourceHtml && m.html) { const t = h('button', { class: 'btn small', 'aria-pressed': 'false', onclick: () => { showSource = !showSource; t.setAttribute('aria-pressed', String(showSource)); t.lastChild.textContent = showSource ? '고객사용 메일 보기' : '싸이버원 원본 보기'; draw(); } }, icon('file', 14), h('span', null, '싸이버원 원본 보기')); tools.append(t); }
+  if (m.status === 'failed' && isAdmin) tools.append(h('button', { class: 'btn small primary', onclick: e => resend(m, e.currentTarget) }, icon('send', 14), '다시 보내기'));
+  if (m.status === 'held') tools.append(h('a', { class: 'btn small primary', href: '#mapping', onclick: () => { state.lookup = m.dstIp; } }, '고객사 IP 매칭에서 처리'));
+  if (m.status === 'draft' && isAdmin) tools.append(h('button', { class: 'btn small primary', onclick: e => sendDraft(m, e.currentTarget) }, icon('send', 14), '고객사에 보내기'));
+  const note = m.status === 'held' ? h('div', { class: 'notice crit' }, icon('pause'), m.reason || '매칭된 고객사가 없어 보내지 않았어요.')
+    : m.status === 'failed' ? h('div', { class: 'notice crit' }, icon('x'), m.reason || '메일을 보내지 못했어요.')
+    : m.status === 'sent' && m.reason ? h('div', { class: 'notice info' }, icon('alert'), m.reason)
+    : m.status === 'draft' ? h('div', { class: 'notice warn' }, icon('file'), m.alreadySentAt ? `이 달 보고서는 ${fmtDT(m.alreadySentAt)}에 이미 보냈어요. 보내면 한 번 더 갑니다.` : '아직 보내지 않은 미리 보기예요. 내용을 확인한 뒤 보내세요.') : null;
+  const meta = h('dl', { class: 'meta' },
+    h('dt', null, '고객사'), h('dd', null, m.customerName || '미지정'),
+    h('dt', null, '받는 사람'), h('dd', null, m.to && m.to.length ? m.to.join(', ') : '-'),
+    m.cc && m.cc.length ? [h('dt', null, '참조'), h('dd', null, m.cc.join(', '))] : null,
+    h('dt', null, '상태'), h('dd', null, statusChip(m.status), m.sentAt ? ` ${fmtDT(m.sentAt)}` : ''),
+    m.ticket ? [h('dt', null, '참조 번호'), h('dd', null, h('span', { class: 'mono' }, m.ticket))] : null,
+    m.month ? [h('dt', null, '대상 월'), h('dd', null, ymLabel(m.month))] : null,
+    m.dstIp ? [h('dt', null, '목적지 IP'), h('dd', null, h('span', { class: 'mono' }, m.dstIp))] : null);
+  put(v, 
+    h('div', { class: 'viewer-head' },
+      h('button', { class: 'btn small viewer-back', onclick: closeViewer }, icon('back', 14), '목록으로'),
+      h('div', null, h('span', { class: 'tag' }, TYPE_LABEL[m.type])),
+      h('h2', { style: { marginTop: '8px' } }, m.subject), meta, note, tools),
+    frameWrap);
+  draw();
+  if (reveal) { v.classList.add('open'); if (window.matchMedia('(max-width:1080px)').matches) v.scrollTop = 0; }
+}
+function closeViewer() { $('#viewer').classList.remove('open'); }
+async function resend(m, btn) {
+  const ok = await confirmDialog({ title: '이 메일을 다시 보낼까요?', ok: '다시 보내기', body: [h('p', null, m.subject), h('ul', null, h('li', null, '받는 사람: ' + (m.to || []).join(', ')))] });
+  if (!ok) return;
+  await run(btn, async () => { await api.resendMail(m.id); toast('메일을 다시 보냈어요.'); await refreshCore(); loadMails(); });
+}
+function openMonthlyDialog() {
+  const cs = $('#m-cust'), ms = $('#m-month');
+  put(cs, ...state.customers.filter(c => c.active).map(c => h('option', { value: c.id }, c.name)));
+  if (state.mails.customerId && state.mails.customerId !== '_none') cs.value = state.mails.customerId;
+  const cur = curYM();
+  put(ms, ...ymRange(ymAdd(cur, -11), cur).reverse().map(x => h('option', { value: x }, ymLabel(x) + (x === cur ? ' (진행 중)' : ''))));
+  ms.value = ymAdd(cur, -1);
+  $('#dlgMonthly').showModal();
+}
+$('#monthlyForm').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const btn = ev.submitter;
+  await run(btn, async () => {
+    const draft = await api.previewMonthly($('#m-cust').value, $('#m-month').value);
+    $('#dlgMonthly').close();
+    state.mails.draft = draft; state.mails.selectedId = null;
+    document.querySelectorAll('.mail-item').forEach(b => b.setAttribute('aria-current', 'false'));
+    renderViewer(draft, true);
+  });
+});
+async function sendDraft(m, btn) {
+  const ok = await confirmDialog({ title: `${m.customerName} ${ymLabel(m.month)} 보고서를 보낼까요?`, ok: '보고서 보내기',
+    body: [h('ul', null, h('li', null, '받는 사람: ' + m.to.join(', ')), m.cc && m.cc.length ? h('li', null, '참조: ' + m.cc.join(', ')) : null), m.alreadySentAt ? h('p', { style: { marginTop: '8px' } }, `이 달 보고서는 ${fmtDT(m.alreadySentAt)}에 이미 보냈어요.`) : null] });
+  if (!ok) return;
+  await run(btn, async () => {
+    const sent = await api.sendMonthly(m.customerId, m.month);
+    toast(`${m.customerName} ${ymLabel(m.month)} 보고서를 보냈어요.`);
+    Object.assign(state.mails, { draft: null, selectedId: sent.id, customerId: m.customerId, type: '', status: '', page: 1 });
+    renderMailsShell();
+  });
+}
+
+boot();
+</script>
+</body>
+</html>

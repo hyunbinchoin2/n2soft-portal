@@ -100,6 +100,10 @@
     return safeUrl(v);
   }
   function hostOf(u) { try { return new URL(u).host.replace(/^www\./, ''); } catch (e) { return String(u); } }
+  // 포털과 같은 주소(예: /c1report/)의 서비스는 같은 탭에서 엽니다. 새 탭은 '로그인 상태 유지'를 안 했으면 세션이 없습니다.
+  function sameSite(u) { try { return new URL(u, location.href).origin === location.origin; } catch (e) { return false; } }
+  function openAttrs(u) { return sameSite(u) ? '' : ' target="_blank" rel="noopener noreferrer"'; }
+  function newTabNote(u) { return sameSite(u) ? '' : ' (새 창)'; }
   function originOf(u) { try { return new URL(u).origin; } catch (e) { return ''; } }
   function norm(u) { return String(u).toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/+$/, ''); }
   function monoOf(n) { var t = String(n || '?').trim() || '?'; return t.charAt(0).toUpperCase(); }
@@ -543,10 +547,10 @@
     return list.map(function (s) {
       var t = loginType(s), id = esc(s.id), label = KIND[t].go;
       var inner = iconHtml(s.name, s.icon) + '<span class="pin-t"><b>' + esc(s.name) + '</b><small>' + KIND[t].label + '</small></span>';
-      var aria = ' aria-label="' + esc(s.name) + ' ' + label + ' (새 창)"';
-      return t === 'sso'
+      var aria = ' aria-label="' + esc(s.name) + ' ' + label + newTabNote(s.url) + '"';
+      return t === 'sso' && !sameSite(s.url)
         ? '<button type="button" class="pin" data-pin="' + id + '" data-id="' + id + '" data-act="openSso"' + aria + '>' + inner + '</button>'
-        : '<a class="pin" data-pin="' + id + '" data-id="' + id + '" href="' + esc(s.url) + '" target="_blank" rel="noopener noreferrer"' + aria + '>' + inner + '</a>';
+        : '<a class="pin" data-pin="' + id + '" data-id="' + id + '" href="' + esc(s.url) + '"' + openAttrs(s.url) + aria + '>' + inner + '</a>';
     }).join('');
   }
   // 별표를 누르면 그 줄의 아이콘 자리에서 "고정한 서비스"로 날아가 붙습니다.
@@ -591,12 +595,12 @@
   }
   function svcRow(s) {
     var t = loginType(s), id = esc(s.id), fav = data.favs.indexOf(s.id) >= 0, label = KIND[t].go;
-    var aria = ' aria-label="' + esc(s.name) + ' ' + label + ' (새 창)"';
+    var aria = ' aria-label="' + esc(s.name) + ' ' + label + newTabNote(s.url) + '"';
     var inner = '<span class="go-t" aria-hidden="true">' + label + '</span>' + I.chev;
     // 줄 어디를 눌러도 열리도록 이동 단추가 줄 전체를 덮습니다(.go::after). 별표는 그 위에 있습니다.
-    var go = t === 'sso'
+    var go = t === 'sso' && !sameSite(s.url)
       ? '<button class="go" type="button" data-act="openSso" data-id="' + id + '"' + aria + '>' + inner + '</button>'
-      : '<a class="go" href="' + esc(s.url) + '" target="_blank" rel="noopener noreferrer"' + aria + '>' + inner + '</a>';
+      : '<a class="go" href="' + esc(s.url) + '"' + openAttrs(s.url) + aria + '>' + inner + '</a>';
     return '<li class="row" data-id="' + id + '" data-flip="' + id + '">' + iconHtml(s.name, s.icon) +
       '<span class="nm"><b>' + hl(s.name) + '</b><span class="ds">' + hl(s.description) + '</span></span>' +
       '<span class="host">' + hl(hostOf(s.url)) + '</span>' +
@@ -1008,7 +1012,7 @@
         phase = 'ready';
         var keepHash = (location.hash || '').replace(/^#/, '');
         ui = freshUi();
-        var proceed = function () { if (!keepHash || keepHash === 'login') go('portal'); else render(); };
+        var proceed = function () { if (goNext()) return; if (!keepHash || keepHash === 'login') go('portal'); else render(); };
         var hold = document.getElementById('holder');
         if (!hold || reduced()) return proceed();
         hold.innerHTML = passHtml('issued');
@@ -1020,7 +1024,37 @@
       phase = 'ready'; me = null; ui.busy = false; ui.loginErr = errMsg(e); render();
     });
   }
+  /* ---------- 로그인 뒤 돌아갈 곳 (?next=) ---------- */
+  // 같은 포털 안의 페이지(예: /c1report/)만 받습니다. 다른 사이트 주소는 무시합니다.
+  var NEXT_KEY = 'n2portal:next';
+  function safeNext(v) {
+    try {
+      if (!v) return '';
+      var u = new URL(String(v), location.href), base = location.pathname.replace(/[^\/]*$/, '');
+      if (u.origin !== location.origin || u.pathname.indexOf(base) !== 0) return '';
+      if (u.pathname === base || u.pathname === base + 'index.html') return '';
+      return u.pathname + u.search + u.hash;
+    } catch (e) { return ''; }
+  }
+  function takeNext() {
+    var q; try { q = new URLSearchParams(location.search); } catch (e) { return; }
+    if (!q.has('next')) return;
+    var n = safeNext(q.get('next'));
+    if (n) SESSION.set(NEXT_KEY, JSON.stringify({ u: n, t: Date.now() }));
+    q.delete('next');
+    var rest = q.toString();
+    try { history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash); } catch (e) {}
+  }
+  function goNext() {
+    var v = null; try { v = JSON.parse(SESSION.get(NEXT_KEY) || 'null'); } catch (e) {}
+    SESSION.del(NEXT_KEY);
+    var n = v && Date.now() - v.t < 15 * 60 * 1000 ? safeNext(v.u) : '';
+    if (!n) return false;
+    location.replace(n);
+    return true;
+  }
   function boot() {
+    takeNext();
     if (!C.SUPABASE_URL || /YOUR-PROJECT/.test(C.SUPABASE_URL) || !C.SUPABASE_KEY || /^YOUR-/.test(C.SUPABASE_KEY)) { phase = 'setup'; render(); return; }
     if (!window.supabase || typeof window.supabase.createClient !== 'function') {
       phase = 'fatal'; fatalMsg = '로그인 모듈을 불러오지 못했습니다. 인터넷 연결과, 회사 방화벽에서 cdn.jsdelivr.net 접속이 막혀 있지 않은지 확인해 주세요.'; render(); return;
@@ -1183,6 +1217,7 @@
     },
     openSso: function (el) {
       var s = svcById(el.dataset.id); if (!s || opening) return;
+      if (sameSite(s.url)) { location.href = s.url; return; }
       // 팝업 차단을 피하려고 누르는 순간 빈 창을 먼저 열고, 티켓을 받으면 그 창을 서비스로 보냅니다.
       var w = null;
       try { w = window.open('', '_blank'); } catch (e) { w = null; }

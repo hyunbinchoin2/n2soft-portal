@@ -7,6 +7,7 @@
 - 로그인한 직원에게 **권한이 있는 서비스만** 내려갑니다. 서비스 주소는 페이지 소스에 들어 있지 않습니다.
 - 관리 콘솔에서 **URL만 넣으면** 서비스가 목록에 올라갑니다.
 - **N2 픽**: 직원들이 업무에 도움이 된 사이트를 공유하고, '도움 돼요'를 누르는 메뉴입니다.
+- **싸이버원 관제 리포트** (`/c1report/`): 싸이버원 이벤트 보고서 메일을 모아 목적지 IP로 고객사를 찾아 통보하고, 월간 보고서를 보냅니다. 포털 로그인을 그대로 씁니다.
 - **N2 패스**: 연동한 서비스(EOS, 영업관리, 아카이브)는 포털에서 누르기만 하면 메일 인증 없이 로그인됩니다(SSO). 첫 화면에 사원증 모양의 내 N2 패스 카드가 보이고, 서비스를 열 때마다 카드가 한 번 찍힙니다.
 
 화면은 GitHub Pages(정적 파일)에 올리고, 로그인 메일 발송과 데이터 저장은 [Supabase](https://supabase.com)가 맡습니다.
@@ -16,7 +17,8 @@
       │
       └──▶ Supabase ── Auth: 인증번호 메일 발송·확인
                     ├─ Postgres: 계정·서비스·권한 (행 단위 보안으로 보호)
-                    └─ Edge Function sso-ticket: N2 패스(자동 로그인) 티켓 발급 ──▶ EOS 등 연동 서비스
+                    ├─ Edge Function sso-ticket: N2 패스(자동 로그인) 티켓 발급 ──▶ EOS 등 연동 서비스
+                    └─ Edge Function c1report: 관제 리포트 API, 5분마다 보고서 메일 수집(IMAP)·통보(SMTP) ──▶ 비즈메카 메일
 ```
 
 ---
@@ -34,6 +36,12 @@
 | `supabase/upgrade-v7.sql` | 이미 설치해 쓰던 DB에 서비스별 로그인 방식(SSO 등)을 더하는 업그레이드 |
 | `supabase/upgrade-pick.sql` | 이미 설치해 쓰던 DB에 N2 픽(공유 사이트) 표를 더하는 업그레이드 |
 | `supabase/functions/sso-ticket/index.ts` | N2 패스(자동 로그인, SSO) 티켓을 만드는 Supabase 서버 함수 |
+| `c1report/index.html` | 싸이버원 관제 리포트 관리 페이지 (고객사 IP 매칭, 통계, 발송 내역) |
+| `c1report/config.js` | 관리 페이지 설정 (API 주소, 로그인 주소, `demo: false`). 비밀 값 없음 |
+| `supabase/functions/c1report/index.ts` | 관제 리포트 API와 메일 수집·발송을 하는 Supabase 서버 함수 |
+| `supabase/upgrade-c1report.sql` | 관제 리포트 표(고객사, 이벤트, 발송 기록, 감사 기록) |
+| `supabase/c1report-schedule.sql` | 5분마다 메일을 수집하는 예약 작업. 값을 바꿔 실행만 하고, 바꾼 파일은 올리지 않습니다 |
+| `docs/c1report-api.md` | 관제 리포트 API 명세 |
 | `assets/n2soft-logo.png` | 회사 로고 |
 | `assets/favicon.ico` 외 아이콘 | 브라우저 탭·홈 화면 아이콘 |
 | `assets/og-image.png` | 링크 공유 미리보기 이미지 (1200×630) |
@@ -256,6 +264,25 @@ SUPABASE_KEY: 'sb_publishable_...',
 - 분류는 `업무 도구, AI, 개발, 디자인, 보안, 배움, 읽을거리`입니다. 바꾸려면 `config.js`에 `PICK_CATS: ['업무 도구', 'AI', ...]`를 넣습니다.
 - 처음 쓸 때 Supabase SQL Editor에서 `supabase/upgrade-pick.sql`을 한 번 실행해야 합니다. 실행하기 전에는 관리자에게만 메뉴가 보이고, 들어가면 실행 안내가 나옵니다.
 
+### 싸이버원 관제 리포트
+
+`https://portal.n2soft.co.kr/c1report/` 페이지입니다. 설치는 아래 **싸이버원 관제 리포트 설치하기**를 보세요.
+
+- **누가 쓰나**
+  - 조회: 포털 관리 콘솔에서 이 서비스를 볼 수 있게 허용한 부서·직원. 등록·수정·삭제, 발송, 보류 해제, 월간 보고서는 포털 관리자만 합니다.
+  - 관리자가 아닌 직원에게 쓰기를 맡기려면 Supabase Secrets의 `C1_ADMINS`에 그 메일을 넣습니다(쉼표로 여러 명).
+  - 권한 확인은 모두 서버 함수에서 합니다. 화면의 버튼을 숨기는 것만 믿지 않습니다.
+- **어떻게 돌아가나**
+  - 5분마다 보고서 받는 메일함을 읽기 전용으로 열어 새 싸이버원 메일만 가져옵니다. 메일함의 메일은 지우거나 읽음 표시하지 않습니다.
+  - 목적지 IP에 맞는 고객사가 있으면 바로 통보 메일을 보내고, 없거나 사용 중지면 '발송 보류'로 남깁니다.
+  - 보류된 IP에 고객사를 등록한 뒤 **고객사 IP 매칭** 화면에서 '보류된 통보 보내기'를 누르면 그때 보냅니다.
+  - 월간 보고서는 매월 초 **발송 내역 → 월간 보고서 만들기**에서 미리 보고 보냅니다. 자동으로 나가지 않습니다.
+- **시험 모드**: Secrets에 `C1_TEST_TO`(사내 메일 한 곳)를 넣으면 모든 메일이 고객사 대신 그 주소로만 갑니다. 제목 앞에 `[시험]`이 붙고, 발송 내역에 '시험 모드'라고 남습니다. 확인이 끝나면 `C1_TEST_TO`를 지웁니다.
+- **기록 보기** (SQL Editor)
+  - 수집 상태: `select * from c1_ingest_state;` (`last_error`가 비어 있으면 정상)
+  - 건너뛰거나 못 읽은 메일: `select * from c1_ingest_log order by at desc limit 50;`
+  - 누가 무엇을 했는지: `select * from c1_audit order by at desc limit 50;`
+
 ### 부서 관리
 
 **관리 콘솔 → 부서**에서 부서를 추가하거나 이름을 바꾸고 지웁니다.
@@ -358,6 +385,12 @@ SUPABASE_KEY: 'sb_publishable_...',
   - 티켓은 서버 함수에서만 만들어집니다. 비밀 값은 Supabase Secrets와 연동 서비스의 환경 변수에만 있고, 화면 파일에는 없습니다.
   - 티켓은 2분 안에 한 번만 쓸 수 있고, 대상 서비스 이름이 맞아야 받아집니다.
   - 서버 함수는 요청한 직원의 로그인 정보로 DB를 읽으므로, 포털과 똑같은 권한 규칙이 적용됩니다.
+- **싸이버원 관제 리포트**
+  - 고객사·이벤트·발송 기록 표는 브라우저에서 직접 읽거나 쓸 수 없습니다(RLS). 서버 함수가 포털 로그인과 권한을 확인한 뒤에만 읽고 씁니다.
+  - `c1report/index.html`은 공개 저장소에 있지만 고객사 정보는 들어 있지 않습니다. 로그인 전에는 포털 로그인으로 보내고, 데이터는 API로만 받습니다.
+  - 고객사 IP 대역이 겹치지 않게 서버와 DB가 함께 막고, 재발송 직전에 목적지 IP 매칭을 다시 확인합니다.
+  - 고객사 변경, 발송, 재발송, 보류 해제는 `c1_audit`에 누가·언제·무엇을 남깁니다.
+  - 싸이버원 원문의 값은 모두 이스케이프해서 메일에 넣습니다. 받은 원본 메일은 스크립트를 걷어낸 뒤 저장합니다.
 - **외부 파일**
   - 로그인 라이브러리(supabase-js 2.119.0)는 버전을 고정했습니다.
   - 무결성 값(`integrity`)으로 위변조된 파일은 실행되지 않습니다.
@@ -383,15 +416,53 @@ SUPABASE_KEY: 'sb_publishable_...',
 | 카드를 열 때 "SSO 비밀 키(SSO_SECRET_EOS)가 설정되지 않았습니다" | Supabase Secrets에 `SSO_SECRET_EOS`가 있는지, 32자 이상인지 |
 | EOS에서 "N2 패스 로그인 정보가 올바르지 않거나 만료되었습니다" | Render의 `PORTAL_SSO_SECRET`과 Supabase의 `SSO_SECRET_EOS`가 같은 값인지, 서버 시계가 맞는지 |
 | EOS에서 "이 메일로 만든 계정이 없습니다" | EOS 관리 → 사용자에 포털과 같은 메일로 계정이 있는지 |
+| 관제 리포트가 포털 로그인과 이 페이지를 계속 오간다, 또는 "로그인을 확인하지 못했어요" | `c1report` 함수가 배포됐는지, 함수 Details의 Verify JWT를 껐는지 |
+| 관제 리포트에 "권한이 없어요" | 관리 콘솔에서 서비스 주소가 `…/c1report/`로 등록됐는지, 그 직원의 부서가 '볼 수 있는 부서'에 있는지 |
+| 관제 리포트에 새 이벤트가 안 들어온다 | `select * from c1_ingest_state;`의 `last_error`. 'IMAP 로그인에 실패'면 POP3/IMAP 권한 구매, POP3/IMAP 비밀번호, 접속 허용 국가(대한민국) |
+| 통보가 '발송 실패'로 남는다 | 발송 내역에서 실패 이유. '메일 서버 로그인에 실패'면 `C1_SMTP_*` 값, 연결이 안 되면 `C1_SMTP_PORT`(Supabase는 587을 막음, 465 사용) |
 | 고친 내용이 안 보인다 | 저장소 Actions에서 Pages 배포가 끝났는지, Ctrl + Shift + R로 강력 새로고침 |
 
 ---
+
+## 싸이버원 관제 리포트 설치하기
+
+처음 한 번만 합니다. 순서대로 하세요.
+
+1. **비즈메카 준비**
+   - 비즈메카 EZ에서 **POP3/IMAP 권한 서비스**를 신청합니다(회사당 월 30,000원, VAT 별도, 회사 구성원 전체 사용). 없으면 서버가 메일을 읽지도 보내지도 못합니다.
+   - 싸이버원 보고서를 받는 계정(예: soc@n2soft.co.kr)으로 웹메일에 들어가 **환경설정 → POP3/IMAP 비밀번호 설정**에서 비밀번호를 정합니다. 웹메일 비밀번호와 다른, POP3/IMAP 전용입니다.
+   - **접속 허용 국가**를 쓰고 있다면 대한민국이 들어 있는지 확인합니다. 예약 작업은 서울 리전에서 실행됩니다.
+   - 보고서를 받는 메일함이 받은편지함이 아니면(자동 분류로 다른 메일함에 넣는 경우) 그 메일함 이름을 3번의 `C1_IMAP_FOLDER`에 넣습니다.
+2. **DB**: Supabase **SQL Editor**에서 `supabase/upgrade-c1report.sql`을 실행합니다.
+3. **비밀 값**: **Edge Functions → Secrets**에 넣습니다. 저장소, `config.js`, 메신저에는 남기지 마세요.
+   - `C1_IMAP_USER`: 보고서를 받는 계정 (예: soc@n2soft.co.kr)
+   - `C1_IMAP_PASS`: 1번에서 정한 POP3/IMAP 비밀번호
+   - `C1_CRON_SECRET`: 예약 실행용 임의 문자열 40자 이상 (`python3 -c "import secrets;print(secrets.token_urlsafe(32))"`)
+   - `C1_TEST_TO`: 처음에는 꼭 넣습니다. 확인할 사내 메일 한 곳 (예: 본인 메일)
+   - (선택) 보내는 계정이 다르면 `C1_SMTP_USER`, `C1_SMTP_PASS`. 보낸 사람 이름은 `C1_MAIL_FROM_NAME`(기본 "엔투소프트 보안관제센터"), 사내 보관용 숨은 참조는 `C1_MAIL_BCC`
+   - 그 밖의 값과 기본값은 `supabase/functions/c1report/index.ts` 맨 위 설명에 있습니다.
+4. **서버 함수 배포**
+   - 대시보드: **Edge Functions → Deploy a new function → Via Editor**. 이름을 `c1report`로 하고, `supabase/functions/c1report/index.ts` 내용을 통째로 붙여 넣은 뒤 **Deploy**.
+   - 배포 후 함수 **Details**에서 **Verify JWT**를 끄고 저장합니다. 함수가 직접 포털 로그인을 확인하고, 예약 실행은 따로 정한 키로 확인합니다.
+   - CLI라면: `supabase functions deploy c1report --no-verify-jwt --project-ref <프로젝트 ID>`
+5. **파일 올리기**: GitHub 저장소에 `c1report`, `docs`, `supabase`, `js` 폴더와 `index.html`, `README.md`를 올립니다. **루트의 `config.js`는 덮어쓰지 마세요.** (`c1report/config.js`는 새 파일이라 그대로 올리면 됩니다.)
+6. **포털에 서비스로 등록**: **관리 콘솔 → 서비스 등록**에서
+   - 주소: `https://portal.n2soft.co.kr/c1report/`
+   - 로그인 방식: **N2 패스** (포털 안의 페이지라 티켓 없이 같은 탭에서 바로 열립니다)
+   - 볼 수 있는 부서: 관제 리포트를 볼 부서나 직원만. 여기서 정한 사람이 조회 권한을 갖습니다.
+7. **예약 작업**: `supabase/c1report-schedule.sql`을 SQL Editor에 붙여 넣고, 맨 위의 `<프로젝트-ID>`와 `<예약-키>`(3번의 `C1_CRON_SECRET`과 같은 값)를 바꿔 실행합니다. 바꾼 내용은 저장소에 올리지 않습니다.
+8. **시험**
+   - 포털에서 관제 리포트를 열어 고객사를 등록합니다.
+   - 5분쯤 뒤 SQL Editor에서 `select * from c1_ingest_state;`의 `last_ok_at`이 채워지고 `last_error`가 비었는지 봅니다.
+   - 새 보고서가 들어오면 통보 메일이 `C1_TEST_TO`로만 오는지, **발송 내역**에 '시험 모드'로 남는지 봅니다.
+   - 처음 수집은 최근 7일치 보고서를 읽습니다. 시험 모드에서 읽은 것은 고객사에 다시 나가지 않습니다.
+9. **실제 발송 시작**: Secrets에서 `C1_TEST_TO`를 지웁니다. 그 뒤로 들어오는 보고서부터 고객사로 나갑니다.
 
 ## N2 픽 추가하기
 
 1. Supabase **SQL Editor**에서 `supabase/upgrade-pick.sql`을 한 번 실행합니다. 여러 번 실행해도 안전합니다.
 2. GitHub 저장소에 `index.html`, `js/app.js`, `css/style.css`, `README.md`, `supabase/schema.sql`, `supabase/upgrade-pick.sql`을 새것으로 바꿔 올립니다. **`config.js`는 덮어쓰지 마세요.** 폴더째(`js`, `css`, `supabase`) 끌어다 놓아야 제자리에 들어갑니다.
-3. **Ctrl+F5**로 새로고침합니다. `index.html`이 `?v=11`을 붙여 새 파일을 불러옵니다.
+3. **Ctrl+F5**로 새로고침합니다. `index.html`이 `?v=…`을 붙여 새 파일을 불러옵니다.
 
 1번 전에 2번을 먼저 올려도 포털은 동작합니다. 그동안 N2 픽 메뉴는 관리자에게만 보이고, 들어가면 1번 안내가 나옵니다.
 
