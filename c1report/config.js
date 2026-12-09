@@ -12,5 +12,10 @@ window.C1_REPORT_CONFIG = {
   ssoLoginUrl: '../?next={returnUrl}',
 
   // 운영에서는 반드시 false. API 오류를 그대로 보여 주고, ?demo=1 예시 화면도 막습니다.
-  demo: false
+  demo: false,
+
+  // 서버 함수를 돌릴 지역. 비우면 접속한 곳에서 가장 가까운 지역(한국이면 서울).
+  // Supabase 프로젝트가 서울(ap-northeast-2)이 아니면 그 지역을 적으면 DB까지 왕복이 줄어 빨라집니다.
+  // 예: 'ap-northeast-1'(도쿄), 'ap-southeast-1'(싱가포르), 'us-east-1'(미국 동부)
+  region: ''
 };
