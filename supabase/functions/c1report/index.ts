@@ -225,6 +225,14 @@ const mRow = (k: string, v: unknown, mono?: boolean) => `<tr><th align="left" st
 const mSection = (title: string, body: string) => `<tr><td style="padding:6px 28px 18px;"><div style="font-size:15px;font-weight:700;margin:0 0 8px;">${esc(title)}</div>${body}</td></tr>`;
 const mPara = (t: unknown) => `<p style="margin:0;font-size:13.5px;line-height:1.75;">${esc(t)}</p>`;
 
+/** 싸이버원이 실제로 한 조치(차단·격리·삭제·정책 적용 등)가 적혀 있으면 true.
+    비었거나('-', '없음', '해당 없음', '미조치'), 지켜보기만 한 경우('모니터링 중', '고객사 통보')는 false. */
+export function actionTaken(resp: string | null | undefined) {
+  const t = oneLine(String(resp ?? ''));
+  if (!t || /^[-–—_.\s]*$/.test(t) || /^(없음|해당\s*(사항\s*)?없음|n\/?a|null|none|미조치)\.?$/i.test(t)) return false;
+  if (/(조치|차단|대응)\s*(사항\s*)?(없음|안\s*함|불필요|하지\s*않)|미조치|차단하지\s*않|조치하지\s*않/.test(t)) return false;
+  return /차단|격리|삭제|제거|등록|적용|반영|변경|패치|업데이트|해제|막았|조치(했|하였|함|완료|됨)|block|deny|drop|quarantin/i.test(t);
+}
 function renderEventNotice(e: Ev, cust: { name: string }) {
   const deny = e.action === 'Deny';
   const title = `보안 이벤트 탐지 안내 - ${e.name}`;
@@ -248,9 +256,10 @@ function renderEventNotice(e: Ev, cust: { name: string }) {
 <p style="margin:0;font-size:14px;line-height:1.75;">안녕하세요, ${esc(cust.name)} 담당자님.<br>엔투소프트 보안관제센터입니다. 귀사 시스템을 대상으로 한 침해 시도가 탐지되어 알려드립니다.</p></td></tr>
 <tr><td style="padding:0 28px 18px;">${box}</td></tr>
 ${mSection('탐지 내용', table)}
-${mSection('어떤 공격인가요', mPara(e.description))}
-${mSection('권고 사항', mPara(e.recommendation))}
-${mSection('조치 내역', mPara(e.response))}`);
+${mSection('어떤 공격인가요', mPara(brandText(e.description)))}
+${mSection('권고 사항', mPara(brandText(e.recommendation)))}
+${actionTaken(e.response) ? mSection('조치 내역', mPara(brandText(e.response))) : ''}`);
+  // '조치 내역'은 실제로 한 조치가 적혀 있을 때만 넣습니다(actionTaken). 이벤트 상세에서는 늘 봅니다.
 }
 
 function renderSourceReport(e: Ev) {
@@ -308,7 +317,7 @@ function renderMonthlyReport(c: { name: string }, ym: string, events: Ev[], prev
 <td style="padding:6px 8px;border-bottom:1px solid #EEF0F3;font-family:Consolas,monospace;">${esc(e.dstIp)}</td>
 <td style="padding:6px 8px;border-bottom:1px solid #EEF0F3;white-space:nowrap;">${e.action === 'Deny' ? '차단' : '탐지'}</td>
 <td style="padding:6px 8px;border-bottom:1px solid #EEF0F3;font-family:Consolas,monospace;font-size:10.5px;color:#556072;white-space:nowrap;">${esc(e.ticket)}</td></tr>`).join('');
-  const recs = byName.map((x) => events.find((e) => e.name === x.key)!).map((e) => `<li style="margin:0 0 8px;"><b>${esc(e.name)}</b>: ${esc(e.recommendation)}</li>`).join('');
+  const recs = byName.map((x) => events.find((e) => e.name === x.key)!).map((e) => `<li style="margin:0 0 8px;"><b>${esc(e.name)}</b>: ${esc(brandText(e.recommendation))}</li>`).join('');
   const tbl = (head: string, body: string) => `<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;font-size:12.5px;"><tr>${head}</tr>${body}</table>`;
   return mailShell(`${c.name} ${ymLabel(ym)} 보안관제 월간 보고서`, `
 <tr><td style="padding:30px 28px 18px;"><div style="font-size:13px;color:#556072;">${esc(ymLabel(ym))} (${esc(ym)}-01 ~ ${esc(ym)}-${daysIn(ym)})</div>

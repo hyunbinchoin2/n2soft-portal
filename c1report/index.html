@@ -879,6 +879,13 @@ const mRow = (k, v, mono) => `<tr><th align="left" style="width:132px;padding:9p
 const mSection = (title, body) => `<tr><td style="padding:6px 28px 18px;"><div style="font-size:15px;font-weight:700;margin:0 0 8px;">${esc(title)}</div>${body}</td></tr>`;
 const mPara = t => `<p style="margin:0;font-size:13.5px;line-height:1.75;">${esc(t)}</p>`;
 
+// 서버 함수의 actionTaken과 같은 규칙: 실제로 한 조치가 적혀 있을 때만 메일에 '조치 내역'을 넣습니다.
+function actionTaken(resp) {
+  const t = String(resp == null ? '' : resp).replace(/[\r\n\t]+/g, ' ').trim();
+  if (!t || /^[-–—_.\s]*$/.test(t) || /^(없음|해당\s*(사항\s*)?없음|n\/?a|null|none|미조치)\.?$/i.test(t)) return false;
+  if (/(조치|차단|대응)\s*(사항\s*)?(없음|안\s*함|불필요|하지\s*않)|미조치|차단하지\s*않|조치하지\s*않/.test(t)) return false;
+  return /차단|격리|삭제|제거|등록|적용|반영|변경|패치|업데이트|해제|막았|조치(했|하였|함|완료|됨)|block|deny|drop|quarantin/i.test(t);
+}
 function renderEventNotice(e, cust) {
   const deny = e.action === 'Deny';
   const title = `보안 이벤트 탐지 안내 - ${e.name}`;
@@ -904,7 +911,7 @@ function renderEventNotice(e, cust) {
 ${mSection('탐지 내용', table)}
 ${mSection('어떤 공격인가요', mPara(e.description))}
 ${mSection('권고 사항', mPara(e.recommendation))}
-${mSection('조치 내역', mPara(e.response))}`);
+${actionTaken(e.response) ? mSection('조치 내역', mPara(e.response)) : ''}`);
 }
 
 function renderSourceReport(e) {
