@@ -877,7 +877,20 @@ ${inner}
 }
 const mRow = (k, v, mono) => `<tr><th align="left" style="width:132px;padding:9px 12px;background:#F5F7F9;border:1px solid #E3E7EC;font-size:13px;font-weight:600;color:#556072;vertical-align:top;">${esc(k)}</th><td style="padding:9px 12px;border:1px solid #E3E7EC;font-size:13px;line-height:1.6;word-break:break-all;${mono ? 'font-family:Consolas,monospace;' : ''}">${esc(v)}</td></tr>`;
 const mSection = (title, body) => `<tr><td style="padding:6px 28px 18px;"><div style="font-size:15px;font-weight:700;margin:0 0 8px;">${esc(title)}</div>${body}</td></tr>`;
-const mPara = t => `<p style="margin:0;font-size:13.5px;line-height:1.75;">${esc(t)}</p>`;
+// 서버 함수의 splitNumbered와 같은 규칙: '1. … 2. … 3. …'을 번호마다 줄을 바꿉니다.
+function splitNumbered(t) {
+  const s = String(t == null ? '' : t);
+  const re = /(^|\s)(\d{1,2})[.)]\s+/g;
+  const at = [];
+  let want = 1, m;
+  while ((m = re.exec(s))) if (+m[2] === want) { at.push(m.index + m[1].length); want++; }
+  if (at.length < 2) return s;
+  let out = s.slice(0, at[1]).trimEnd();
+  for (let i = 1; i < at.length; i++) out += '\n' + s.slice(at[i], at[i + 1] == null ? s.length : at[i + 1]).trimEnd();
+  return out;
+}
+const mText = t => esc(splitNumbered(t)).replace(/\r?\n/g, '<br>');
+const mPara = t => `<p style="margin:0;font-size:13.5px;line-height:1.75;">${mText(t)}</p>`;
 
 // 서버 함수의 actionTaken과 같은 규칙: 실제로 한 조치가 적혀 있을 때만 메일에 '조치 내역'을 넣습니다.
 function actionTaken(resp) {
@@ -970,7 +983,7 @@ function renderMonthlyReport(c, ym, events, prevCount) {
 <td style="padding:6px 8px;border-bottom:1px solid #EEF0F3;font-family:Consolas,monospace;">${esc(e.dstIp)}</td>
 <td style="padding:6px 8px;border-bottom:1px solid #EEF0F3;white-space:nowrap;">${e.action === 'Deny' ? '차단' : '탐지'}</td>
 <td style="padding:6px 8px;border-bottom:1px solid #EEF0F3;font-family:Consolas,monospace;font-size:10.5px;color:#556072;white-space:nowrap;">${esc(e.ticket)}</td></tr>`).join('');
-  const recs = byName.map(x => events.find(e => e.name === x.key)).map(e => `<li style="margin:0 0 8px;"><b>${esc(e.name)}</b>: ${esc(e.recommendation)}</li>`).join('');
+  const recs = byName.map(x => events.find(e => e.name === x.key)).map(e => `<li style="margin:0 0 8px;"><b>${esc(e.name)}</b>: ${splitNumbered(e.recommendation).includes('\n') ? '<br>' : ''}${mText(e.recommendation)}</li>`).join('');
   const tbl = (head, body) => `<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;font-size:12.5px;"><tr>${head}</tr>${body}</table>`;
   return mailShell(`${c.name} ${ymLabel(ym)} 보안관제 월간 보고서`, `
 <tr><td style="padding:30px 28px 18px;"><div style="font-size:13px;color:#556072;">${esc(ymLabel(ym))} (${esc(ym)}-01 ~ ${esc(ym)}-${daysIn(ym)})</div>

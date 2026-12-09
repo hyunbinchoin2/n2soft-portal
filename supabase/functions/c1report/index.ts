@@ -223,7 +223,21 @@ ${inner}
 }
 const mRow = (k: string, v: unknown, mono?: boolean) => `<tr><th align="left" style="width:132px;padding:9px 12px;background:#F5F7F9;border:1px solid #E3E7EC;font-size:13px;font-weight:600;color:#556072;vertical-align:top;">${esc(k)}</th><td style="padding:9px 12px;border:1px solid #E3E7EC;font-size:13px;line-height:1.6;word-break:break-all;${mono ? 'font-family:Consolas,monospace;' : ''}">${esc(v)}</td></tr>`;
 const mSection = (title: string, body: string) => `<tr><td style="padding:6px 28px 18px;"><div style="font-size:15px;font-weight:700;margin:0 0 8px;">${esc(title)}</div>${body}</td></tr>`;
-const mPara = (t: unknown) => `<p style="margin:0;font-size:13.5px;line-height:1.75;">${esc(t)}</p>`;
+/** '1. … 2. … 3. …'처럼 한 줄에 이어 쓴 번호 목록을 번호마다 줄을 바꿉니다.
+    1부터 차례로 이어지는 번호가 두 개 이상일 때만 바꾸고, '7.02'(버전)이나 IP 같은 숫자는 건드리지 않습니다. */
+export function splitNumbered(t: unknown) {
+  const s = String(t ?? '');
+  const re = /(^|\s)(\d{1,2})[.)]\s+/g;
+  const at: number[] = [];
+  let want = 1, m: RegExpExecArray | null;
+  while ((m = re.exec(s))) if (+m[2] === want) { at.push(m.index + m[1].length); want++; }
+  if (at.length < 2) return s;
+  let out = s.slice(0, at[1]).trimEnd();
+  for (let i = 1; i < at.length; i++) out += '\n' + s.slice(at[i], at[i + 1] ?? s.length).trimEnd();
+  return out;
+}
+const mText = (t: unknown) => esc(splitNumbered(t)).replace(/\r?\n/g, '<br>');
+const mPara = (t: unknown) => `<p style="margin:0;font-size:13.5px;line-height:1.75;">${mText(t)}</p>`;
 
 /** 싸이버원이 실제로 한 조치(차단했음·등록하였음·조치 완료 등)가 적혀 있으면 true.
     비었거나('-', '없음', '미조치'), 권고만 한 경우('차단 권고드립니다'), 지켜보기만 한 경우('모니터링 중')는 false. */
@@ -234,7 +248,7 @@ export function actionTaken(resp: string | null | undefined) {
   // '했다·완료'처럼 끝난 일만 셉니다. '차단 권고드립니다'(권고)나 '확인됨'(판단)은 조치가 아닙니다.
   return /(차단|격리|삭제|제거|등록|적용|반영|변경|패치|해제|조치)\s*(을\s*|를\s*)?(했|하였|함|완료|됨|되었|처리)|막았|\b(blocked|dropped|quarantined)\b/i.test(t);
 }
-function renderEventNotice(e: Ev, cust: { name: string }) {
+export function renderEventNotice(e: Ev, cust: { name: string }) {
   const deny = e.action === 'Deny';
   const title = `보안 이벤트 탐지 안내 - ${e.name}`;
   const summary = `${fmtDT(e.occurredAt)}에 ${countryKo(e.srcCountry)} IP(${e.srcIp})에서 귀사 서버(${e.dstIp})로 ${e.name} 시도가 있었고, 보안 장비에서 ${deny ? '차단했습니다' : '탐지했습니다'}.`;
@@ -318,7 +332,7 @@ function renderMonthlyReport(c: { name: string }, ym: string, events: Ev[], prev
 <td style="padding:6px 8px;border-bottom:1px solid #EEF0F3;font-family:Consolas,monospace;">${esc(e.dstIp)}</td>
 <td style="padding:6px 8px;border-bottom:1px solid #EEF0F3;white-space:nowrap;">${e.action === 'Deny' ? '차단' : '탐지'}</td>
 <td style="padding:6px 8px;border-bottom:1px solid #EEF0F3;font-family:Consolas,monospace;font-size:10.5px;color:#556072;white-space:nowrap;">${esc(e.ticket)}</td></tr>`).join('');
-  const recs = byName.map((x) => events.find((e) => e.name === x.key)!).map((e) => `<li style="margin:0 0 8px;"><b>${esc(e.name)}</b>: ${esc(brandText(e.recommendation))}</li>`).join('');
+  const recs = byName.map((x) => events.find((e) => e.name === x.key)!).map((e) => `<li style="margin:0 0 8px;"><b>${esc(e.name)}</b>: ${splitNumbered(brandText(e.recommendation)).includes('\n') ? '<br>' : ''}${mText(brandText(e.recommendation))}</li>`).join('');
   const tbl = (head: string, body: string) => `<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;font-size:12.5px;"><tr>${head}</tr>${body}</table>`;
   return mailShell(`${c.name} ${ymLabel(ym)} 보안관제 월간 보고서`, `
 <tr><td style="padding:30px 28px 18px;"><div style="font-size:13px;color:#556072;">${esc(ymLabel(ym))} (${esc(ym)}-01 ~ ${esc(ym)}-${daysIn(ym)})</div>
