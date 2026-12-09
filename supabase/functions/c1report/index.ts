@@ -26,7 +26,6 @@
 //   C1_MAIL_BCC        모든 발송의 숨은 참조 (선택, 사내 보관용)
 //   C1_TEST_TO         시험 모드. 값이 있으면 모든 메일을 고객사 대신 이 주소로만 보냅니다
 //   C1_ADMINS          포털 관리자가 아니어도 쓰기를 허용할 직원 메일 (쉼표로 여러 명)
-//   C1_AUTH_CACHE_SECONDS  로그인·권한 확인 결과를 기억하는 시간(기본 30초, 0이면 매번 확인)
 //   C1_AUTO_SEND_HOURS 발생한 지 이 시간(기본 24)이 지난 보고서는 자동으로 보내지 않고 보류합니다
 //                      (처음 수집하거나 오래 멈췄다 다시 돌 때 지난 일을 한꺼번에 보내지 않도록)
 //   PORTAL_ORIGINS     포털 주소 (sso-ticket과 같은 값. 예: https://portal.n2soft.co.kr)
@@ -67,7 +66,6 @@ function settings(d: Deps) {
     admins: list('C1_ADMINS').map((x) => x.toLowerCase()),
     cronSecret: e('C1_CRON_SECRET'),
     autoHours: Math.max(1, Number(e('C1_AUTO_SEND_HOURS', '24')) || 24),
-    authCacheMs: Math.max(0, Math.min(300, Number(e('C1_AUTH_CACHE_SECONDS', '30')))) * 1000,
     imap: {
       host: e('C1_IMAP_HOST', 'ezmail.bizmeka.com'), port: Number(e('C1_IMAP_PORT', '993')) || 993,
       user: imapUser, pass: imapPass, folder: e('C1_IMAP_FOLDER', 'INBOX'),
@@ -93,9 +91,7 @@ function cors(origin: string | null, origins: string[]): Record<string, string> 
     'Access-Control-Allow-Origin': allow,
     'Access-Control-Allow-Headers': CORS_HEADERS,
     'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-    'Access-Control-Max-Age': '7200',
-    'Access-Control-Expose-Headers': 'Server-Timing',
-    'Timing-Allow-Origin': '*',
+    'Access-Control-Max-Age': '600',
     'Vary': 'Origin',
   };
 }
@@ -564,8 +560,6 @@ class Mailer {
 }
 
 /* ───────── 싸이버원 보고서 읽기 ───────── */
-// DB 글자 칸에는 빈 문자(0x00) 같은 제어 문자를 넣을 수 없습니다. 공격 요청 원문에 섞여 오므로 \x00 같은 글자로 바꿔 둡니다.
-const ctrl = (v: string) => String(v ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, (c) => '\\x' + c.charCodeAt(0).toString(16).padStart(2, '0'));
 function decodeEntities(s: string) {
   return s.replace(/&(#x[0-9a-f]+|#\d+|nbsp|amp|lt|gt|quot|apos|#39);/gi, (_, x: string) => {
     const k = x.toLowerCase();
@@ -659,7 +653,6 @@ type ParsedEvent = {
   signature: string; uri: string; host: string; detail: string;
 };
 export function parseReport(html: string, text: string, subject: string, date: Date | null): ParsedEvent | null {
-  html = ctrl(html); text = ctrl(text); subject = ctrl(subject);
   const f = extractFields(html, text);
   let ticket = (f.ticket || '').split(/\s/)[0];
   if (!ticket) { const m = (subject + '\n' + (text || htmlToText(html))).match(/\bC1-[0-9A-Za-z]+-T\d+\b/); if (m) ticket = m[0]; }
@@ -753,49 +746,23 @@ async function eventsOf(sql: Sql, customerId: string, ym: string) {
 
 /* ───────── 로그인과 권한 ───────── */
 type User = { email: string; name: string; role: 'admin' | 'viewer' };
-// 같은 인스턴스 안에서는 확인한 로그인과 권한을 잠깐 기억해, 요청마다 Supabase 로그인 서버와 DB를 다시 묻지 않습니다.
-const tokenSeen = new Map<string, { email: string; until: number }>();
-const tokenWait = new Map<string, Promise<string>>();
-const userSeen = new Map<string, { user: User | null; deny: string; until: number }>();
-function jwtExp(t: string) {
-  try { const p = JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); return Number(p.exp) || 0; } catch (_) { return 0; }
-}
-async function emailOf(d: Deps, token: string, apikey: string) {
-  const now = Date.now(), hit = tokenSeen.get(token);
-  if (hit && hit.until > now) return hit.email;
-  let p = tokenWait.get(token);
-  if (!p) { p = d.verifyUser(token, apikey).finally(() => tokenWait.delete(token)); tokenWait.set(token, p); }
-  const email = (await p).toLowerCase();
-  if (email) {
-    const exp = jwtExp(token) * 1000;
-    if (tokenSeen.size > 1000) tokenSeen.clear();
-    tokenSeen.set(token, { email, until: Math.min(now + 60_000, exp || now + 60_000) });
-  }
-  return email;
-}
 async function authenticate(req: Request, d: Deps, s: Settings): Promise<User> {
   const auth = req.headers.get('Authorization') ?? '';
   const m = auth.match(/^Bearer\s+(\S+)$/i);
   if (!m) throw new HttpError(401, '포털 로그인이 필요해요.');
-  const email = await emailOf(d, m[1], req.headers.get('apikey') ?? '');
+  const email = (await d.verifyUser(m[1], req.headers.get('apikey') ?? '')).toLowerCase();
   if (!email) throw new HttpError(401, '포털 로그인이 만료되었어요. 다시 로그인해 주세요.');
-  const now = Date.now(), seen = userSeen.get(email);
-  if (seen && seen.until > now) { if (seen.user) return seen.user; throw new HttpError(403, seen.deny); }
+  const [me] = await d.sql`select email, name, dept, role, active from public.members where email = ${email}`;
+  if (!me || !me.active) throw new HttpError(403, '포털에서 발급한 계정이 아니거나 사용이 중지된 계정이에요.');
+  if (me.role === 'admin' || s.admins.includes(email)) return { email, name: me.name, role: 'admin' };
   // 포털 관리 콘솔에서 이 서비스(주소가 .../c1report/)를 볼 수 있게 허용된 직원만 조회할 수 있습니다.
   // 관리자가 등록한 서비스만 인정합니다. 담당자(maker)가 같은 주소로 서비스를 따로 만들어도 권한이 생기지 않습니다.
-  const [me] = await d.sql`select m.name, m.dept, m.role, m.active, exists (
-      select 1 from public.services s join public.members o on o.email = s.owner_email and o.role = 'admin' and o.active
-      where s.is_public and s.url ~* ${'^https?://[^/?#]+(/[^?#]*)?/c1report/?([?#].*)?$'}
-        and ('all' = any(s.groups) or m.dept = any(s.groups) or m.email = any(s.allowed_emails))) as can_view
-    from public.members m where m.email = ${email}`;
-  let user: User | null = null, deny = '';
-  if (!me || !me.active) deny = '포털에서 발급한 계정이 아니거나 사용이 중지된 계정이에요.';
-  else if (me.role === 'admin' || s.admins.includes(email)) user = { email, name: me.name, role: 'admin' };
-  else if (me.can_view) user = { email, name: me.name, role: 'viewer' };
-  else deny = '싸이버원 관제 리포트를 볼 권한이 없어요. 포털 관리자에게 권한을 요청하세요.';
-  if (s.authCacheMs > 0) { if (userSeen.size > 1000) userSeen.clear(); userSeen.set(email, { user, deny, until: now + s.authCacheMs }); }
-  if (!user) throw new HttpError(403, deny);
-  return user;
+  const svcs = await d.sql`select s.groups, s.allowed_emails from public.services s
+    join public.members o on o.email = s.owner_email and o.role = 'admin' and o.active
+    where s.is_public and s.url ~* ${'^https?://[^/?#]+(/[^?#]*)?/c1report/?([?#].*)?$'}`;
+  const ok = svcs.some((v: Row) => (v.groups ?? []).includes('all') || (v.groups ?? []).includes(me.dept) || (v.allowed_emails ?? []).includes(email));
+  if (!ok) throw new HttpError(403, '싸이버원 관제 리포트를 볼 권한이 없어요. 포털 관리자에게 권한을 요청하세요.');
+  return { email, name: me.name, role: 'viewer' };
 }
 const needAdmin = (u: User) => { if (u.role !== 'admin') throw new HttpError(403, '관리자만 할 수 있어요.'); };
 function safeEqual(a: string, b: string) {
@@ -957,23 +924,22 @@ export async function ingest(d: Deps, s: Settings, actor: string) {
       try {
         if (!raw) throw new Error('메일 본문을 받지 못했어요.');
         const pm = await PostalMime.parse(raw);
-        subject = ctrl(pm.subject || ''); mid = ctrl(pm.messageId || '');
-        const html = ctrl(pm.html || ''), text = ctrl(pm.text || '');
+        subject = pm.subject || ''; mid = pm.messageId || '';
         const from = (pm.from?.address || '').toLowerCase();
         if (from !== s.imap.from) { sum.skipped++; await log(uid, mid, subject, 'skipped', `보낸 사람이 ${from || '(없음)'}이에요.`); }
         else if (!/탐지/.test(subject)) { sum.skipped++; await log(uid, mid, subject, 'skipped', '이벤트 탐지 보고서 제목이 아니에요.'); }
         else {
-          const ev = parseReport(html, text, subject, pm.date ? new Date(pm.date) : null);
+          const ev = parseReport(pm.html || '', pm.text || '', subject, pm.date ? new Date(pm.date) : null);
           if (!ev) { sum.errors++; await log(uid, mid, subject, 'error', '본문에서 티켓번호를 찾지 못했어요. 보고서 양식이 바뀌었는지 확인하세요.'); }
           else {
-            const r = await storeEvent(d, s, mailer, ev, html ? sanitizeHtml(html) : '', mid);
+            const r = await storeEvent(d, s, mailer, ev, pm.html ? sanitizeHtml(pm.html) : '', mid);
             if (r === 'duplicate') { sum.duplicate++; await log(uid, mid, subject, 'duplicate', `이미 받은 티켓 ${ev.ticket}`); }
             else { sum.saved++; sum[r]++; }
           }
         }
       } catch (e) {
         sum.errors++;
-        await log(uid, mid, subject, 'error', ctrl((e as Error).message || String(e)).slice(0, 500));
+        await log(uid, mid, subject, 'error', ((e as Error).message || String(e)).slice(0, 500));
       }
       await sql`update public.c1_ingest_state set last_uid = greatest(last_uid, ${uid}) where id = 1`;
     }
@@ -1020,8 +986,7 @@ async function route(req: Request, d: Deps, s: Settings, path: string[], q: URLS
   const u = await authenticate(req, d, s);
   const [a, b, c] = path;
 
-  // testMode: C1_TEST_TO가 있으면 모든 메일이 고객사 대신 시험 주소로만 갑니다. 화면에서 알림을 띄웁니다.
-  if (a === 'me' && !b && M === 'GET') return { name: u.name, email: u.email, role: u.role, testMode: !!s.mail.testTo };
+  if (a === 'me' && !b && M === 'GET') return { name: u.name, email: u.email, role: u.role };
 
   if (a === 'customers') {
     if (!b && M === 'GET') return (await sql`select ${custCols} from public.c1_customers c order by c.name, c.created_at`).map(toCustomer);
@@ -1105,8 +1070,7 @@ async function route(req: Request, d: Deps, s: Settings, path: string[], q: URLS
       needAdmin(u);
       const r = await mailById(sql, b);
       if (!r) throw new HttpError(404, '발송 기록을 찾지 못했어요.');
-      // 보낸 메일(sent)도 다시 보낼 수 있습니다. 고객사가 받지 못했다고 할 때, 시험 모드로 보냈던 메일을 실제로 보낼 때 씁니다.
-      if (!['failed', 'queued', 'sent'].includes(r.status)) throw new HttpError(409, r.status === 'held' ? '보류된 통보는 고객사 IP 매칭 화면에서 보내세요.' : '이 메일은 다시 보낼 수 없어요.');
+      if (!['failed', 'queued'].includes(r.status)) throw new HttpError(409, '보내지 못한 메일만 다시 보낼 수 있어요.');
       if (!r.customer_id) throw new HttpError(400, '받는 고객사가 없는 메일은 다시 보낼 수 없어요.');
       const [cust] = await sql`select ${custCols} from public.c1_customers c where c.id = ${r.customer_id}`;
       if (!cust) throw new HttpError(409, '고객사가 지워져 다시 보낼 수 없어요.');
@@ -1181,34 +1145,12 @@ export async function handle(req: Request, d: Deps): Promise<Response> {
   if (req.method === 'OPTIONS') return new Response('ok', { headers });
   const url = new URL(req.url);
   const rest = url.pathname.replace(/^.*?\/c1report(?=\/|$)/, '');
-  const t0 = Date.now();
-  if (req.method === 'POST' && (rest === '' || rest === '/') && /^text\/plain/i.test(req.headers.get('Content-Type') ?? '')) {
-    // 브라우저는 Authorization 헤더가 붙은 요청마다 사전 확인(OPTIONS)을 한 번 더 보냅니다.
-    // 페이지는 그 왕복을 없애려고 {m: 메서드, p: 경로, b: 본문, t: 토큰, k: 공개 키}를 글자 본문 하나로 보냅니다.
-    let env: Row;
-    try {
-      const txt = await req.text();
-      if (txt.length > 300_000) throw new Error('big');
-      env = JSON.parse(txt);
-    } catch (_) { return new Response(JSON.stringify({ message: '요청 내용을 읽지 못했어요.' }), { status: 400, headers }); }
-    const m = String(env?.m ?? ''), p = String(env?.p ?? '');
-    if (!['GET', 'POST', 'PUT', 'DELETE'].includes(m) || !/^\/[A-Za-z0-9/_\-.%?=&:+,~]*$/.test(p) || p.includes('..') || p.length > 2000 || /^\/?($|\?)/.test(p)) {
-      return new Response(JSON.stringify({ message: '요청 형식이 올바르지 않아요.' }), { status: 400, headers });
-    }
-    const h = new Headers({ 'Content-Type': 'application/json' });
-    if (env.t) h.set('Authorization', 'Bearer ' + String(env.t));
-    if (env.k) h.set('apikey', String(env.k));
-    const o = req.headers.get('Origin'); if (o) h.set('Origin', o);
-    const inner = new Request(new URL('/c1report' + p, url.origin).toString(), { method: m, headers: h, body: m === 'GET' || m === 'DELETE' ? undefined : JSON.stringify(env.b ?? {}) });
-    return await handle(inner, d);
-  }
   try {
     let path: string[];
     try { path = rest.split('/').filter(Boolean).map(decodeURIComponent); } catch (_) { throw new HttpError(400, '주소가 올바르지 않아요.'); }
     const out = await route(req, d, s, path, url.searchParams);
-    const timing = { 'Server-Timing': `app;dur=${Date.now() - t0}` };
-    if (out === null || out === undefined) return new Response(null, { status: 204, headers: { ...headers, ...timing } });
-    return new Response(JSON.stringify(out), { status: 200, headers: { ...headers, ...timing } });
+    if (out === null || out === undefined) return new Response(null, { status: 204, headers });
+    return new Response(JSON.stringify(out), { status: 200, headers });
   } catch (e) {
     if (e instanceof HttpError) return new Response(JSON.stringify({ message: e.message }), { status: e.status, headers });
     console.error('c1report', e);
