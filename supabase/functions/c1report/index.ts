@@ -1020,7 +1020,8 @@ async function route(req: Request, d: Deps, s: Settings, path: string[], q: URLS
   const u = await authenticate(req, d, s);
   const [a, b, c] = path;
 
-  if (a === 'me' && !b && M === 'GET') return { name: u.name, email: u.email, role: u.role };
+  // testMode: C1_TEST_TO가 있으면 모든 메일이 고객사 대신 시험 주소로만 갑니다. 화면에서 알림을 띄웁니다.
+  if (a === 'me' && !b && M === 'GET') return { name: u.name, email: u.email, role: u.role, testMode: !!s.mail.testTo };
 
   if (a === 'customers') {
     if (!b && M === 'GET') return (await sql`select ${custCols} from public.c1_customers c order by c.name, c.created_at`).map(toCustomer);
@@ -1104,7 +1105,8 @@ async function route(req: Request, d: Deps, s: Settings, path: string[], q: URLS
       needAdmin(u);
       const r = await mailById(sql, b);
       if (!r) throw new HttpError(404, '발송 기록을 찾지 못했어요.');
-      if (!['failed', 'queued'].includes(r.status)) throw new HttpError(409, '보내지 못한 메일만 다시 보낼 수 있어요.');
+      // 보낸 메일(sent)도 다시 보낼 수 있습니다. 고객사가 받지 못했다고 할 때, 시험 모드로 보냈던 메일을 실제로 보낼 때 씁니다.
+      if (!['failed', 'queued', 'sent'].includes(r.status)) throw new HttpError(409, r.status === 'held' ? '보류된 통보는 고객사 IP 매칭 화면에서 보내세요.' : '이 메일은 다시 보낼 수 없어요.');
       if (!r.customer_id) throw new HttpError(400, '받는 고객사가 없는 메일은 다시 보낼 수 없어요.');
       const [cust] = await sql`select ${custCols} from public.c1_customers c where c.id = ${r.customer_id}`;
       if (!cust) throw new HttpError(409, '고객사가 지워져 다시 보낼 수 없어요.');
