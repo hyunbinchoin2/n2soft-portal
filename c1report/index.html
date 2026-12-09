@@ -321,7 +321,7 @@ dialog::backdrop{background:rgba(21,24,29,.4)}
     <nav class="tabs" role="tablist" aria-label="화면">
       <button class="tab" role="tab" id="tab-mapping" aria-controls="view-mapping" data-view="mapping">고객사 IP 매칭<span class="badge" id="heldBadge" hidden></span></button>
       <button class="tab" role="tab" id="tab-stats" aria-controls="view-stats" data-view="stats">통계</button>
-      <button class="tab" role="tab" id="tab-mails" aria-controls="view-mails" data-view="mails">발송 내역</button>
+      <button class="tab" role="tab" id="tab-mails" aria-controls="view-mails" data-view="mails">발송 내역<span class="badge" id="pendingBadge" hidden></span></button>
     </nav>
     <div class="who" id="who" aria-live="polite"></div>
   </div>
@@ -545,10 +545,12 @@ const ST = {
   held: ['crit', 'pause', '발송 보류'],
   failed: ['crit', 'x', '발송 실패'],
   queued: ['info', 'clock', '발송 대기'],
+  pending: ['warn', 'clock', '확인 대기'],
   draft: ['warn', 'file', '미발송 초안']
 };
 const statusChip = (key, label) => { const [cls, ic, text] = ST[key] || ['mute', 'alert', key]; return h('span', { class: `st ${cls}` }, icon(ic, 12), label || text); };
-const TYPE_LABEL = { event: '이벤트 통보', monthly: '월간 보고서' };
+const TYPE_LABEL = { event: '이벤트 통보', monthly: '월간 보고서', bulletin: '공통 안내' };
+const KIND_LABEL = { news: '정보보호 소식', update: '보안업데이트' };
 
 /* ───────── IP rules ───────── */
 const IP_RE = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
@@ -645,6 +647,7 @@ const realBackend = {
   listMails: p => http('GET', '/mails' + qs(p)),
   getMail: id => http('GET', `/mails/${encodeURIComponent(id)}`),
   resendMail: id => http('POST', `/mails/${encodeURIComponent(id)}/resend`, {}),
+  deleteMail: id => http('DELETE', `/mails/${encodeURIComponent(id)}`),
   releaseHeld: dstIp => http('POST', '/mails/held/release', { dstIp }),
   previewMonthly: (customerId, month) => http('GET', '/reports/monthly/preview' + qs({ customerId, month })),
   sendMonthly: (customerId, month) => http('POST', '/reports/monthly', { customerId, month })
@@ -823,6 +826,7 @@ function createDemoBackend() {
       }
       return out(r);
     },
+    deleteMail() { return fail(409, '데모에서는 지울 수 없어요.'); },
     resendMail(id) {
       const m = db.mails.find(x => x.id === id);
       if (!m || !m.customerId) return fail(400, '받는 고객사가 없는 메일은 다시 보낼 수 없어요.');
@@ -1096,11 +1100,15 @@ function renderWho() {
 }
 async function refreshCore() {
   const cur = curYM();
-  const [customers, monthEvents, held] = await Promise.all([api.listCustomers(), api.listEvents({ from: cur, to: cur }), api.listMails({ status: 'held', page: 1, pageSize: 1000 })]);
+  const [customers, monthEvents, held, pending] = await Promise.all([api.listCustomers(), api.listEvents({ from: cur, to: cur }), api.listMails({ status: 'held', page: 1, pageSize: 1000 }),
+    api.listMails({ status: 'pending', page: 1, pageSize: 1 }).catch(() => ({ total: 0 }))]);
   state.customers = customers; state.monthEvents = monthEvents; state.heldMails = held.items;
   const badge = $('#heldBadge');
   const ips = new Set(held.items.map(m => m.dstIp));
   badge.hidden = !ips.size; badge.textContent = ips.size; badge.setAttribute('aria-label', `발송 보류 IP ${ips.size}개`);
+  // 관리자 확인을 기다리는 공통 안내(정보보호 소식, 보안업데이트)
+  const pb = $('#pendingBadge'), pn = state.me && state.me.role === 'admin' ? (pending.total || 0) : 0;
+  pb.hidden = !pn; pb.textContent = pn; pb.setAttribute('aria-label', `확인 대기 공통 안내 ${pn}건`);
 }
 function route() {
   const v = ['mapping', 'stats', 'mails'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'mapping';
@@ -1491,8 +1499,8 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#drawer
 /* ───────── 3. 발송 내역 & 리포트 뷰어 ───────── */
 function renderMailsShell() {
   const f = state.mails, root = $('#view-mails');
-  const type = h('select', { class: 'input', id: 'ml-type' }, h('option', { value: '' }, '전체'), h('option', { value: 'event' }, '이벤트 통보'), h('option', { value: 'monthly' }, '월간 보고서'));
-  const status = h('select', { class: 'input', id: 'ml-status' }, h('option', { value: '' }, '전체'), ['sent', 'held', 'failed'].map(k => h('option', { value: k }, ST[k][2])));
+  const type = h('select', { class: 'input', id: 'ml-type' }, h('option', { value: '' }, '전체'), h('option', { value: 'event' }, '이벤트 통보'), h('option', { value: 'monthly' }, '월간 보고서'), h('option', { value: 'bulletin' }, '공통 안내'));
+  const status = h('select', { class: 'input', id: 'ml-status' }, h('option', { value: '' }, '전체'), ['sent', 'held', 'pending', 'failed'].map(k => h('option', { value: k }, ST[k][2])));
   const period = h('select', { class: 'input', id: 'ml-period' }, h('option', { value: '' }, '전체 기간'), PRESETS.filter(p => p[0] !== 'custom').map(([v, l]) => h('option', { value: v }, l)));
   const q = h('input', { class: 'input', id: 'ml-q', type: 'search', placeholder: '제목, 참조 번호, IP, 메일 주소' });
   type.value = f.type; status.value = f.status; period.value = f.period; q.value = f.q;
@@ -1535,15 +1543,16 @@ function drawMailList() {
   const chip = (id, label, n, extra) => { const b = h('button', { type: 'button', class: 'cchip' + (extra || ''), 'aria-pressed': String(f.customerId === id), onclick: () => { f.customerId = id; f.page = 1; loadMails(); } }, label, h('span', null, fmtN(n || 0))); return b; };
   put(chips, chip('', '전체', r.counts.all),
     ...state.customers.slice().sort((a, b) => (r.counts.byCustomer[b.id] || 0) - (r.counts.byCustomer[a.id] || 0)).map(c => chip(c.id, c.name, r.counts.byCustomer[c.id])),
+    r.counts.byCustomer._bulletin ? chip('_bulletin', '공통 안내', r.counts.byCustomer._bulletin) : null,
     r.counts.byCustomer._none ? chip('_none', '고객사 미지정', r.counts.byCustomer._none, ' held-chip') : null);
   $('#mailCount').textContent = fmtN(r.total);
   const list = $('#mailList');
   if (!r.items.length) { put(list, h('p', { class: 'empty' }, '조건에 맞는 발송 내역이 없어요. 고객사나 기간을 바꿔보세요.')); put($('#mailPager'), ); return; }
   put(list, ...r.items.map(m => h('button', { type: 'button', class: 'mail-item', 'aria-current': String(m.id === f.selectedId), 'data-id': m.id, onclick: () => openMail(m.id) },
-    h('div', { class: 'who-line' }, h('b', null, m.customerName || '고객사 미지정'), h('span', { class: 'tag' }, TYPE_LABEL[m.type] + (m.month ? ` ${ymShort(m.month)}` : ''))),
+    h('div', { class: 'who-line' }, h('b', null, m.type === 'bulletin' ? '모든 고객사' : (m.customerName || '고객사 미지정')), h('span', { class: 'tag' }, TYPE_LABEL[m.type] + (m.month ? ` ${ymShort(m.month)}` : ''))),
     h('time', null, fmtDT(m.sentAt || m.createdAt).slice(2)),
     h('div', { class: 'subj' }, m.subject),
-    h('div', { class: 'meta' }, statusChip(m.status), h('span', { class: 'rcpt' }, m.to && m.to.length ? m.to.join(', ') : m.dstIp ? `목적지 ${m.dstIp}` : '')))));
+    h('div', { class: 'meta' }, statusChip(m.status), h('span', { class: 'rcpt' }, m.type === 'bulletin' ? (m.status === 'pending' ? '보내기 전에 내용을 확인하세요' : m.to && m.to.length ? `주소 ${m.to.length}개로 보냄` : '') : m.to && m.to.length ? m.to.join(', ') : m.dstIp ? `목적지 ${m.dstIp}` : '')))));
   const pages = Math.max(1, Math.ceil(r.total / CONFIG.pageSize));
   put($('#mailPager'), pages > 1 ? pager(f.page, pages, p => { f.page = p; loadMails(); list.scrollTop = 0; }) : '');
 }
@@ -1561,7 +1570,7 @@ function renderViewer(m, reveal) {
   const draw = () => {
     put(frameWrap, );
     const html = showSource ? m.sourceHtml : m.html;
-    if (showSource) frameWrap.append(h('div', { class: 'src-label' }, '싸이버원에서 받은 원본 보고서의 항목이에요. 고객사에는 나가지 않아요.'));
+    if (showSource) frameWrap.append(h('div', { class: 'src-label' }, m.type === 'bulletin' ? '싸이버원에서 받은 원본이에요. 고객사에는 엔투소프트 이름으로 바꾼 내용이 나가요.' : '싸이버원에서 받은 원본 보고서의 항목이에요. 고객사에는 나가지 않아요.'));
     if (!html) { frameWrap.append(h('div', { class: 'viewer-empty', style: { minHeight: '260px' } }, '아직 고객사용 메일이 만들어지지 않았어요. 고객사를 등록하면 이 양식으로 보내져요.')); return; }
     const fr = h('iframe', { title: showSource ? '싸이버원 원본 보고서' : '고객사가 받은 메일', sandbox: 'allow-same-origin allow-modals' });
     fr.srcdoc = html;
@@ -1575,11 +1584,25 @@ function renderViewer(m, reveal) {
   if ((m.status === 'failed' || m.status === 'sent') && isAdmin && m.customerId) tools.append(h('button', { class: 'btn small' + (m.status === 'failed' ? ' primary' : ''), onclick: e => resend(m, e.currentTarget) }, icon('send', 14), '다시 보내기'));
   if (m.status === 'held') tools.append(h('a', { class: 'btn small primary', href: '#mapping', onclick: () => { state.lookup = m.dstIp; } }, '고객사 IP 매칭에서 처리'));
   if (m.status === 'draft' && isAdmin) tools.append(h('button', { class: 'btn small primary', onclick: e => sendDraft(m, e.currentTarget) }, icon('send', 14), '고객사에 보내기'));
-  const note = m.status === 'held' ? h('div', { class: 'notice crit' }, icon('pause'), m.reason || '매칭된 고객사가 없어 보내지 않았어요.')
+  if (m.type === 'bulletin' && isAdmin && m.status === 'pending') tools.append(
+    h('button', { class: 'btn small primary', onclick: e => sendBulletin(m, e.currentTarget) }, icon('send', 14), '모든 고객사에 보내기'),
+    h('button', { class: 'btn small quiet', onclick: e => deleteBulletin(m, e.currentTarget) }, '보내지 않고 지우기'));
+  if (m.type === 'bulletin' && isAdmin && m.status === 'failed') tools.append(h('button', { class: 'btn small primary', onclick: e => sendBulletin(m, e.currentTarget) }, icon('send', 14), '못 보낸 곳에 다시 보내기'));
+  const note = m.type === 'bulletin' && m.status === 'pending' ? h('div', { class: 'notice warn' }, icon('clock'), h('span', null, '아직 보내지 않았어요. 내용을 확인한 뒤 보내세요.',
+      m.reason ? ' ' + m.reason : '', isAdmin && !state.me.bulletinAuto ? ' (자동으로 보내려면 Supabase Secrets에 C1_BULLETIN_AUTO=on을 넣으세요.)' : ''))
+    : m.type === 'bulletin' && m.status === 'queued' ? h('div', { class: 'notice info' }, icon('clock'), m.reason || '고객사에 보내는 중이에요.')
+    : m.status === 'held' ? h('div', { class: 'notice crit' }, icon('pause'), m.reason || '매칭된 고객사가 없어 보내지 않았어요.')
     : m.status === 'failed' ? h('div', { class: 'notice crit' }, icon('x'), m.reason || '메일을 보내지 못했어요.')
     : m.status === 'sent' && m.reason ? h('div', { class: 'notice info' }, icon('alert'), m.reason)
     : m.status === 'draft' ? h('div', { class: 'notice warn' }, icon('file'), m.alreadySentAt ? `이 달 보고서는 ${fmtDT(m.alreadySentAt)}에 이미 보냈어요. 보내면 한 번 더 갑니다.` : '아직 보내지 않은 미리 보기예요. 내용을 확인한 뒤 보내세요.') : null;
-  const meta = h('dl', { class: 'meta' },
+  const dl = m.deliveries || [], okD = dl.filter(x => x.ok), badD = dl.filter(x => !x.ok), att = (m.files || []).filter(f => !f.inline);
+  const meta = m.type === 'bulletin' ? h('dl', { class: 'meta' },
+    h('dt', null, '받는 곳'), h('dd', null, dl.length ? `고객사 ${okD.length}곳에 보냄` + (okD.length ? ` (${okD.map(x => x.name).join(', ')})` : '')
+      : m.audience ? `사용 중인 모든 고객사 ${m.audience.customers}곳 (등록된 주소 ${m.audience.addresses}개)` : '사용 중인 모든 고객사'),
+    badD.length ? [h('dt', null, '못 보낸 곳'), h('dd', null, badD.map(x => `${x.name}: ${x.reason || '알 수 없는 오류'}`).join(' / '))] : null,
+    h('dt', null, '상태'), h('dd', null, statusChip(m.status), m.sentAt ? ` ${fmtDT(m.sentAt)}` : ''),
+    att.length ? [h('dt', null, '첨부'), h('dd', null, att.map(f => f.filename).join(', '))] : null)
+  : h('dl', { class: 'meta' },
     h('dt', null, '고객사'), h('dd', null, m.customerName || '미지정'),
     h('dt', null, '받는 사람'), h('dd', null, m.to && m.to.length ? m.to.join(', ') : '-'),
     m.cc && m.cc.length ? [h('dt', null, '참조'), h('dd', null, m.cc.join(', '))] : null,
@@ -1590,13 +1613,41 @@ function renderViewer(m, reveal) {
   put(v, 
     h('div', { class: 'viewer-head' },
       h('button', { class: 'btn small viewer-back', onclick: closeViewer }, icon('back', 14), '목록으로'),
-      h('div', null, h('span', { class: 'tag' }, TYPE_LABEL[m.type])),
+      h('div', null, h('span', { class: 'tag' }, TYPE_LABEL[m.type] + (m.kind && KIND_LABEL[m.kind] ? ` · ${KIND_LABEL[m.kind]}` : ''))),
       h('h2', { style: { marginTop: '8px' } }, m.subject), meta, note, tools),
     frameWrap);
   draw();
   if (reveal) { v.classList.add('open'); if (window.matchMedia('(max-width:1080px)').matches) v.scrollTop = 0; }
 }
 function closeViewer() { $('#viewer').classList.remove('open'); }
+async function sendBulletin(m, btn) {
+  const test = state.me && state.me.testMode, retry = m.status === 'failed';
+  const left = retry ? (m.deliveries || []).filter(x => !x.ok).length : 0;
+  const ok = await confirmDialog({
+    title: retry ? '못 보낸 곳에 다시 보낼까요?' : '모든 고객사에 보낼까요?', ok: retry ? '다시 보내기' : '모든 고객사에 보내기',
+    body: [h('p', null, m.subject),
+      h('ul', null,
+        h('li', null, retry ? `지난번에 못 보낸 고객사 ${left}곳과, 그 뒤에 새로 등록한 고객사에 보내요.` : m.audience ? `사용 중인 고객사 ${m.audience.customers}곳의 등록된 주소 ${m.audience.addresses}개(통보·참조·월간 보고서 받는 사람)로 보내요.` : '사용 중인 모든 고객사로 보내요.'),
+        h('li', null, '고객사마다 따로 보내서 다른 고객사의 주소는 보이지 않아요.')),
+      test ? h('p', { style: { marginTop: '10px', color: 'var(--crit-ink)', fontWeight: '600' } }, '지금은 시험 모드라 고객사에는 가지 않고 시험 주소로 한 통만 가요.') : null]
+  });
+  if (!ok) return;
+  await run(btn, async () => {
+    const r = await api.resendMail(m.id);
+    toast(r.status === 'pending' ? '시험 주소로 한 통만 보냈어요.' : r.status === 'sent' ? '모든 고객사에 보냈어요.' : '일부 고객사에 보내지 못했어요. 못 보낸 곳을 확인하세요.', r.status === 'failed' ? 'crit' : undefined);
+    await refreshCore(); loadMails();
+  });
+}
+async function deleteBulletin(m, btn) {
+  const ok = await confirmDialog({ title: '이 안내를 보내지 않고 지울까요?', ok: '지우기', danger: true, body: [h('p', null, m.subject), h('p', { class: 'muted', style: { marginTop: '8px' } }, '고객사에는 가지 않고 발송 내역에서 사라져요.')] });
+  if (!ok) return;
+  await run(btn, async () => {
+    await api.deleteMail(m.id); toast('지웠어요.');
+    state.mails.selectedId = null; closeViewer();
+    put($('#viewer'), h('div', { class: 'viewer-empty' }, '왼쪽 목록에서 메일을 고르면 고객사가 받은 내용 그대로 보여줘요.'));
+    await refreshCore(); loadMails();
+  });
+}
 async function resend(m, btn) {
   // 다시 보낼 때는 지금 고객사에 등록된 주소로 갑니다(주소를 고친 뒤 다시 보내면 고친 주소로).
   const c = state.customers.find(x => x.id === m.customerId);

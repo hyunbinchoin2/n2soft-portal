@@ -25,7 +25,11 @@
 //   C1_MAIL_REPLY_TO   회신 받을 주소 (선택)
 //   C1_MAIL_BCC        모든 발송의 숨은 참조 (선택, 사내 보관용)
 //   C1_TEST_TO         시험 모드. 값이 있으면 모든 메일을 고객사 대신 이 주소로만 보냅니다
+//   C1_BULLETIN_AUTO   싸이버원 공통 안내(정보보호 소식, 보안업데이트)를 받자마자 모든 고객사에 보낼지.
+//                      on이면 자동으로 보내고, 비우면 발송 내역에 '확인 대기'로 두었다가 관리자가 보냅니다
+//   C1_BULLETIN_FROM   공통 안내를 보내는 싸이버원 주소 (쉼표로 여러 개). 비우면 C1_IMAP_FROM
 //   C1_ADMINS          포털 관리자가 아니어도 쓰기를 허용할 직원 메일 (쉼표로 여러 명)
+//   C1_AUTH_CACHE_SECONDS  로그인·권한 확인 결과를 기억하는 시간(기본 30초, 0이면 매번 확인)
 //   C1_AUTO_SEND_HOURS 발생한 지 이 시간(기본 24)이 지난 보고서는 자동으로 보내지 않고 보류합니다
 //                      (처음 수집하거나 오래 멈췄다 다시 돌 때 지난 일을 한꺼번에 보내지 않도록)
 //   PORTAL_ORIGINS     포털 주소 (sso-ticket과 같은 값. 예: https://portal.n2soft.co.kr)
@@ -66,6 +70,7 @@ function settings(d: Deps) {
     admins: list('C1_ADMINS').map((x) => x.toLowerCase()),
     cronSecret: e('C1_CRON_SECRET'),
     autoHours: Math.max(1, Number(e('C1_AUTO_SEND_HOURS', '24')) || 24),
+    authCacheMs: Math.max(0, Math.min(300, Number(e('C1_AUTH_CACHE_SECONDS', '30')))) * 1000,
     imap: {
       host: e('C1_IMAP_HOST', 'ezmail.bizmeka.com'), port: Number(e('C1_IMAP_PORT', '993')) || 993,
       user: imapUser, pass: imapPass, folder: e('C1_IMAP_FOLDER', 'INBOX'),
@@ -76,6 +81,10 @@ function settings(d: Deps) {
       host: e('C1_SMTP_HOST', 'ezsmtp.bizmeka.com'), port: Number(e('C1_SMTP_PORT', '465')) || 465,
       user: smtpUser, pass: d.env('C1_SMTP_PASS') || imapPass,
       ssl: /^(ssl|tls)$/i.test(e('C1_SMTP_TLS')) || (!/^starttls$/i.test(e('C1_SMTP_TLS')) && (Number(e('C1_SMTP_PORT', '465')) || 465) === 465),
+    },
+    bulletin: {
+      auto: /^(1|on|true|yes|auto)$/i.test(e('C1_BULLETIN_AUTO')),
+      from: (list('C1_BULLETIN_FROM').length ? list('C1_BULLETIN_FROM') : [e('C1_IMAP_FROM', 'c1info@cyberone.kr')]).map((x) => x.toLowerCase()),
     },
     mail: {
       from: e('C1_MAIL_FROM', smtpUser), fromName: e('C1_MAIL_FROM_NAME', '엔투소프트 보안관제센터'),
@@ -91,7 +100,9 @@ function cors(origin: string | null, origins: string[]): Record<string, string> 
     'Access-Control-Allow-Origin': allow,
     'Access-Control-Allow-Headers': CORS_HEADERS,
     'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-    'Access-Control-Max-Age': '600',
+    'Access-Control-Max-Age': '7200',
+    'Access-Control-Expose-Headers': 'Server-Timing',
+    'Timing-Allow-Origin': '*',
     'Vary': 'Origin',
   };
 }
@@ -455,7 +466,16 @@ function kstDateHeader() {
   const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   return `${DAY[d.getUTCDay()]}, ${pad(d.getUTCDate())} ${MON[d.getUTCMonth()]} ${d.getUTCFullYear()} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())} +0900`;
 }
-type Outgoing = { subject: string; html: string; to: string[]; cc: string[] };
+/** 첨부. contentId가 있으면 본문 속 그림(cid:)입니다. b64는 base64 내용. */
+type OutFile = { filename: string; contentType: string; contentId: string | null; b64: string };
+type Outgoing = { subject: string; html: string; to: string[]; cc: string[]; files?: OutFile[]; noBcc?: boolean };
+const safeCtype = (t: string) => /^[\w.+-]+\/[\w.+-]+$/.test(t) ? t : 'application/octet-stream';
+function fileHeaders(f: OutFile, inline: boolean) {
+  const name = oneLine(f.filename).replace(/["\\]/g, '');
+  const q = /^[\x20-\x7e]*$/.test(name) ? name : `=?UTF-8?B?${b64(name)}?=`;
+  return `Content-Type: ${safeCtype(f.contentType)}; name="${q}"\r\nContent-Transfer-Encoding: base64\r\n` +
+    (inline && f.contentId ? `Content-ID: <${f.contentId.replace(/[<>\r\n]/g, '')}>\r\nContent-Disposition: inline; filename="${q}"` : `Content-Disposition: attachment; filename="${q}"; filename*=UTF-8''${encodeURIComponent(name)}`);
+}
 function buildMime(s: Settings, m: Outgoing, to: string[], cc: string[], subject: string) {
   const boundary = 'n2-' + crypto.randomUUID();
   const domain = (s.mail.from.split('@')[1] || 'n2soft.co.kr').replace(/[^A-Za-z0-9.-]/g, '');
@@ -468,10 +488,23 @@ function buildMime(s: Settings, m: Outgoing, to: string[], cc: string[], subject
     `Date: ${kstDateHeader()}`,
     `Message-ID: <${crypto.randomUUID()}@${domain}>`,
     'MIME-Version: 1.0',
-    `Content-Type: multipart/alternative; boundary="${boundary}"`,
   ].filter(Boolean).join('\r\n');
   const part = (type: string, body: string) => `--${boundary}\r\nContent-Type: ${type}; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${wrap76(b64(body))}`;
-  return `${head}\r\n\r\n${part('text/plain', htmlToText(m.html))}${part('text/html', m.html)}--${boundary}--\r\n`;
+  let ctype = `multipart/alternative; boundary="${boundary}"`;
+  let body = `${part('text/plain', htmlToText(m.html))}${part('text/html', m.html)}--${boundary}--\r\n`;
+  const files = m.files ?? [], inl = files.filter((f) => f.contentId), att = files.filter((f) => !f.contentId);
+  // 본문 속 그림은 multipart/related, 첨부는 multipart/mixed 로 감쌉니다
+  if (inl.length) {
+    const rb = 'n2r-' + crypto.randomUUID();
+    body = `--${rb}\r\nContent-Type: ${ctype}\r\n\r\n${body}` + inl.map((f) => `--${rb}\r\n${fileHeaders(f, true)}\r\n\r\n${wrap76(f.b64)}`).join('') + `--${rb}--\r\n`;
+    ctype = `multipart/related; boundary="${rb}"`;
+  }
+  if (att.length) {
+    const mb = 'n2m-' + crypto.randomUUID();
+    body = `--${mb}\r\nContent-Type: ${ctype}\r\n\r\n${body}` + att.map((f) => `--${mb}\r\n${fileHeaders(f, false)}\r\n\r\n${wrap76(f.b64)}`).join('') + `--${mb}--\r\n`;
+    ctype = `multipart/mixed; boundary="${mb}"`;
+  }
+  return `${head}\r\nContent-Type: ${ctype}\r\n\r\n${body}`;
 }
 class Smtp {
   private constructor(private conn: Conn, private r: Reader) {}
@@ -537,7 +570,7 @@ class Mailer {
     if (test && !EMAIL_RE.test(test)) return { ok: false, reason: 'C1_TEST_TO 값이 메일 주소 형식이 아니에요.' };
     const to = test ? [test] : m.to, cc = test ? [] : m.cc;
     if (!to.length) return { ok: false, reason: '받는 사람이 없어요.' };
-    const rcpts = [...new Set([...to, ...cc, ...this.s.mail.bcc.filter((x) => EMAIL_RE.test(x))])];
+    const rcpts = [...new Set([...to, ...cc, ...(m.noBcc ? [] : this.s.mail.bcc.filter((x) => EMAIL_RE.test(x)))])];
     const data = buildMime(this.s, m, to, cc, test ? '[시험] ' + m.subject : m.subject);
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
@@ -560,6 +593,8 @@ class Mailer {
 }
 
 /* ───────── 싸이버원 보고서 읽기 ───────── */
+// DB 글자 칸에는 빈 문자(0x00) 같은 제어 문자를 넣을 수 없습니다. 공격 요청 원문에 섞여 오므로 \x00 같은 글자로 바꿔 둡니다.
+const ctrl = (v: string) => String(v ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, (c) => '\\x' + c.charCodeAt(0).toString(16).padStart(2, '0'));
 function decodeEntities(s: string) {
   return s.replace(/&(#x[0-9a-f]+|#\d+|nbsp|amp|lt|gt|quot|apos|#39);/gi, (_, x: string) => {
     const k = x.toLowerCase();
@@ -653,6 +688,7 @@ type ParsedEvent = {
   signature: string; uri: string; host: string; detail: string;
 };
 export function parseReport(html: string, text: string, subject: string, date: Date | null): ParsedEvent | null {
+  html = ctrl(html); text = ctrl(text); subject = ctrl(subject);
   const f = extractFields(html, text);
   let ticket = (f.ticket || '').split(/\s/)[0];
   if (!ticket) { const m = (subject + '\n' + (text || htmlToText(html))).match(/\bC1-[0-9A-Za-z]+-T\d+\b/); if (m) ticket = m[0]; }
@@ -726,8 +762,9 @@ function sqlParts(sql: Sql) {
     to_char(m.created_at at time zone 'Asia/Seoul', ${KST_FMT}) as created_kst, to_char(m.sent_at at time zone 'Asia/Seoul', ${KST_FMT}) as sent_kst`;
   return { custCols, evCols, evFrom, mailCols };
 }
+// JSON은 ::text::jsonb 로 넣습니다. ::jsonb만 쓰면 postgres.js가 글자를 한 번 더 감싸 '문자열'로 저장됩니다.
 async function audit(sql: Sql, actor: string, action: string, target: string, detail: Record<string, unknown>) {
-  await sql`insert into public.c1_audit (actor, action, target, detail) values (${actor}, ${action}, ${target}, ${JSON.stringify(detail)}::jsonb)`;
+  await sql`insert into public.c1_audit (actor, action, target, detail) values (${actor}, ${action}, ${target}, ${JSON.stringify(detail)}::text::jsonb)`;
 }
 /** 목적지 IP가 들어가는 고객사 (발송 직전에도 다시 부릅니다) */
 async function matchCustomer(sql: Sql, ip: string): Promise<Row | null> {
@@ -746,23 +783,49 @@ async function eventsOf(sql: Sql, customerId: string, ym: string) {
 
 /* ───────── 로그인과 권한 ───────── */
 type User = { email: string; name: string; role: 'admin' | 'viewer' };
+// 같은 인스턴스 안에서는 확인한 로그인과 권한을 잠깐 기억해, 요청마다 Supabase 로그인 서버와 DB를 다시 묻지 않습니다.
+const tokenSeen = new Map<string, { email: string; until: number }>();
+const tokenWait = new Map<string, Promise<string>>();
+const userSeen = new Map<string, { user: User | null; deny: string; until: number }>();
+function jwtExp(t: string) {
+  try { const p = JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); return Number(p.exp) || 0; } catch (_) { return 0; }
+}
+async function emailOf(d: Deps, token: string, apikey: string) {
+  const now = Date.now(), hit = tokenSeen.get(token);
+  if (hit && hit.until > now) return hit.email;
+  let p = tokenWait.get(token);
+  if (!p) { p = d.verifyUser(token, apikey).finally(() => tokenWait.delete(token)); tokenWait.set(token, p); }
+  const email = (await p).toLowerCase();
+  if (email) {
+    const exp = jwtExp(token) * 1000;
+    if (tokenSeen.size > 1000) tokenSeen.clear();
+    tokenSeen.set(token, { email, until: Math.min(now + 60_000, exp || now + 60_000) });
+  }
+  return email;
+}
 async function authenticate(req: Request, d: Deps, s: Settings): Promise<User> {
   const auth = req.headers.get('Authorization') ?? '';
   const m = auth.match(/^Bearer\s+(\S+)$/i);
   if (!m) throw new HttpError(401, '포털 로그인이 필요해요.');
-  const email = (await d.verifyUser(m[1], req.headers.get('apikey') ?? '')).toLowerCase();
+  const email = await emailOf(d, m[1], req.headers.get('apikey') ?? '');
   if (!email) throw new HttpError(401, '포털 로그인이 만료되었어요. 다시 로그인해 주세요.');
-  const [me] = await d.sql`select email, name, dept, role, active from public.members where email = ${email}`;
-  if (!me || !me.active) throw new HttpError(403, '포털에서 발급한 계정이 아니거나 사용이 중지된 계정이에요.');
-  if (me.role === 'admin' || s.admins.includes(email)) return { email, name: me.name, role: 'admin' };
+  const now = Date.now(), seen = userSeen.get(email);
+  if (seen && seen.until > now) { if (seen.user) return seen.user; throw new HttpError(403, seen.deny); }
   // 포털 관리 콘솔에서 이 서비스(주소가 .../c1report/)를 볼 수 있게 허용된 직원만 조회할 수 있습니다.
   // 관리자가 등록한 서비스만 인정합니다. 담당자(maker)가 같은 주소로 서비스를 따로 만들어도 권한이 생기지 않습니다.
-  const svcs = await d.sql`select s.groups, s.allowed_emails from public.services s
-    join public.members o on o.email = s.owner_email and o.role = 'admin' and o.active
-    where s.is_public and s.url ~* ${'^https?://[^/?#]+(/[^?#]*)?/c1report/?([?#].*)?$'}`;
-  const ok = svcs.some((v: Row) => (v.groups ?? []).includes('all') || (v.groups ?? []).includes(me.dept) || (v.allowed_emails ?? []).includes(email));
-  if (!ok) throw new HttpError(403, '싸이버원 관제 리포트를 볼 권한이 없어요. 포털 관리자에게 권한을 요청하세요.');
-  return { email, name: me.name, role: 'viewer' };
+  const [me] = await d.sql`select m.name, m.dept, m.role, m.active, exists (
+      select 1 from public.services s join public.members o on o.email = s.owner_email and o.role = 'admin' and o.active
+      where s.is_public and s.url ~* ${'^https?://[^/?#]+(/[^?#]*)?/c1report/?([?#].*)?$'}
+        and ('all' = any(s.groups) or m.dept = any(s.groups) or m.email = any(s.allowed_emails))) as can_view
+    from public.members m where m.email = ${email}`;
+  let user: User | null = null, deny = '';
+  if (!me || !me.active) deny = '포털에서 발급한 계정이 아니거나 사용이 중지된 계정이에요.';
+  else if (me.role === 'admin' || s.admins.includes(email)) user = { email, name: me.name, role: 'admin' };
+  else if (me.can_view) user = { email, name: me.name, role: 'viewer' };
+  else deny = '싸이버원 관제 리포트를 볼 권한이 없어요. 포털 관리자에게 권한을 요청하세요.';
+  if (s.authCacheMs > 0) { if (userSeen.size > 1000) userSeen.clear(); userSeen.set(email, { user, deny, until: now + s.authCacheMs }); }
+  if (!user) throw new HttpError(403, deny);
+  return user;
 }
 const needAdmin = (u: User) => { if (u.role !== 'admin') throw new HttpError(403, '관리자만 할 수 있어요.'); };
 function safeEqual(a: string, b: string) {
@@ -824,10 +887,10 @@ async function saveCustomer(d: Deps, u: User, id: string | null, body: Row) {
 function mailFilter(sql: Sql, q: URLSearchParams, withCustomer: boolean) {
   const type = q.get('type') || '', status = q.get('status') || '', from = q.get('from') || '', to = q.get('to') || '';
   const text = (q.get('q') || '').trim().slice(0, 100), cid = q.get('customerId') || '';
-  if (type && !['event', 'monthly'].includes(type)) throw new HttpError(400, '종류 값이 올바르지 않아요.');
-  if (status && !['sent', 'held', 'failed', 'queued'].includes(status)) throw new HttpError(400, '상태 값이 올바르지 않아요.');
+  if (type && !['event', 'monthly', 'bulletin'].includes(type)) throw new HttpError(400, '종류 값이 올바르지 않아요.');
+  if (status && !['sent', 'held', 'failed', 'queued', 'pending'].includes(status)) throw new HttpError(400, '상태 값이 올바르지 않아요.');
   if ((from && !YM_RE.test(from)) || (to && !YM_RE.test(to))) throw new HttpError(400, '기간은 YYYY-MM 형식으로 보내주세요.');
-  if (withCustomer && cid && cid !== '_none' && !UUID_RE.test(cid)) throw new HttpError(400, '고객사 값이 올바르지 않아요.');
+  if (withCustomer && cid && cid !== '_none' && cid !== '_bulletin' && !UUID_RE.test(cid)) throw new HttpError(400, '고객사 값이 올바르지 않아요.');
   const like = '%' + text.replace(/[\\%_]/g, (c) => '\\' + c) + '%';
   return sql`true
     ${type ? sql`and m.type = ${type}` : sql``}
@@ -836,8 +899,9 @@ function mailFilter(sql: Sql, q: URLSearchParams, withCustomer: boolean) {
     ${to ? sql`and m.created_at < (${ymAdd(to, 1) + '-01'}::text::timestamp at time zone 'Asia/Seoul')` : sql``}
     ${text ? sql`and (m.subject ilike ${like} or coalesce(m.ticket, '') ilike ${like} or coalesce(m.dst_ip, '') ilike ${like}
       or coalesce(m.customer_name, '') ilike ${like} or array_to_string(m.to_addrs, ' ') ilike ${like})` : sql``}
-    ${withCustomer && cid === '_none' ? sql`and m.customer_id is null` : sql``}
-    ${withCustomer && cid && cid !== '_none' ? sql`and m.customer_id = ${cid}::uuid` : sql``}`;
+    ${withCustomer && cid === '_none' ? sql`and m.customer_id is null and m.type <> 'bulletin'` : sql``}
+    ${withCustomer && cid === '_bulletin' ? sql`and m.type = 'bulletin'` : sql``}
+    ${withCustomer && cid && cid !== '_none' && cid !== '_bulletin' ? sql`and m.customer_id = ${cid}::uuid` : sql``}`;
 }
 async function mailById(sql: Sql, id: string) {
   if (!UUID_RE.test(id)) return null;
@@ -861,13 +925,181 @@ async function sendNotice(d: Deps, mailer: Mailer, mailId: string, ev: Ev, cust:
   return r.ok;
 }
 
+/* ───────── 싸이버원 공통 안내 (정보보호 소식, 보안업데이트) ─────────
+   제목으로 알아보고, 싸이버원 이름을 엔투소프트로 바꿔 사용 중인 모든 고객사에 보냅니다.
+   고객사마다 따로 보내서 다른 고객사의 주소가 보이지 않습니다. */
+const BULLETIN_KINDS = [
+  { kind: 'news', label: '정보보호 소식', re: /^\s*\[\s*싸이버원\s*\]\s*정보\s*보호\s*소식/ },
+  { kind: 'update', label: '보안업데이트', re: /^\s*\[\s*싸이버원\s*\]\s*보안\s*업데이트/ },
+];
+type BulletinKind = typeof BULLETIN_KINDS[number];
+export function bulletinKind(subject: string): BulletinKind | null { return BULLETIN_KINDS.find((k) => k.re.test(subject)) ?? null; }
+// 주소(cyberone.kr 등)는 그대로 두고, 글자로 쓴 회사 이름만 바꿉니다.
+const BRAND_RULES: [RegExp, string][] = [
+  [/싸이버원에\s*탐지된/g, '엔투소프트 보안관제센터에서 탐지된'],
+  [/(?:㈜|\(\s*주\s*\)|주식회사)\s*싸이버원/g, '(주)엔투소프트'],
+  [/싸이버원/g, '엔투소프트'],
+  [/(?<![\w.@/-])cyber\s?one(?![\w.-])/gi, 'N2SOFT'],
+];
+export const brandText = (t: string) => BRAND_RULES.reduce((acc, [re, to]) => acc.replace(re, to), t);
+export function brandSubject(subject: string) { return brandText(oneLine(subject).replace(/^\s*\[\s*싸이버원\s*\]\s*/, '[엔투소프트] ')); }
+function brandTag(tag: string) {
+  if (/^<img\b/i.test(tag)) {
+    const alt = (tag.match(/\b(?:alt|title)\s*=\s*("[^"]*"|'[^']*')/gi) || []).join(' ');
+    const src = (tag.match(/\bsrc\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/i) || [''])[0];
+    if (/싸이버원|cyber\s?one/i.test(alt) || (/logo/i.test(src) && /cyber/i.test(src))) return ''; // 싸이버원 로고는 뺍니다
+  }
+  return tag.replace(/\b(alt|title)\s*=\s*("[^"]*"|'[^']*')/gi, (_m, k, v) => `${k}=${brandText(v)}`);
+}
+/** 싸이버원 메일 양식에서 고객사에 보내면 안 되는 것들을 뺍니다. (실제 메일 2026-12 기준) */
+export function cleanCyberone(body: string) {
+  return body
+    // 링크 추적 주소(awstrack.me/L0/…)를 원래 주소로 되돌립니다. 고객사가 누른 기록이 싸이버원으로 가지 않게.
+    .replace(/(\bhref\s*=\s*)(["'])https?:\/\/[^"'\/]*awstrack\.me\/L0\/([^"'\/]+)\/\d+\/[^"']*\2/gi, (_m, a, q, u) => {
+      let x = u; try { x = decodeURIComponent(u); } catch (_) { /* 그대로 */ }
+      return /^https?:\/\//i.test(x) ? `${a}${q}${x.replace(/["'<>\s]/g, '')}${q}` : `${a}${q}#${q}`;
+    })
+    // 열람 추적 그림(1px), 싸이버원 메일 머리·꼬리 그림
+    .replace(/<img\b[^>]*\bsrc\s*=\s*["']?[^"'\s>]*(?:awstrack\.me\/I0\/|cyberone\.kr(?::\d+)?\/images\/mail\/)[^>]*>/gi, '')
+    // '발신전용, 싸이버원 서비스데스크로 문의' 안내와 서비스데스크 링크는 뺍니다. 문의는 엔투소프트 꼬리말로 받습니다.
+    .replace(/<pre\b[^>]*>[\s\S]*?<\/pre>/gi, (m) => /발신\s*전용|servicedesk\.cyberone/i.test(m) ? '' : m)
+    // 앞에 붙은 '*'와 감싼 <span>까지 함께 지웁니다
+    .replace(/(?:\*\s*)?(?:<span\b[^>]*>\s*)?추가\s*정보는\s*<a\b[^>]*servicedesk\.cyberone[^>]*>[\s\S]*?<\/a>\s*에서\s*확인하실\s*수\s*있습니다\.?(?:\s*<\/span>)?/gi, '')
+    .replace(/<a\b[^>]*servicedesk\.cyberone[^>]*>([\s\S]*?)<\/a>/gi, '$1');
+}
+export function brandBulletinHtml(html: string, subject: string, label: string) {
+  const styles = (html.match(/<style\b[\s\S]*?<\/style>/gi) || []).join('\n');
+  const bm = html.match(/<body\b[^>]*>([\s\S]*?)(?:<\/body>|$)/i);
+  let body = bm ? bm[1] : html.replace(/<head\b[\s\S]*?<\/head>/gi, '').replace(/<\/?(?:html|body)\b[^>]*>/gi, '');
+  body = cleanCyberone(body.replace(/<style\b[\s\S]*?<\/style>/gi, ''));
+  body = body.replace(/(<!--[\s\S]*?-->)|(<[^>]+>)|([^<]+)/g, (_m, cm, tag, text) => cm ? cm : tag ? brandTag(tag) : brandText(text));
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(subject)}</title>${styles}</head>
+<body style="margin:0;padding:0;background:#ffffff;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;font-family:${MAIL_FONT};">
+<tr><td style="background:#172131;padding:14px 24px;color:#ffffff;font-size:14px;font-weight:700;letter-spacing:-0.2px;">엔투소프트 보안관제센터 <span style="font-weight:400;color:#C9CED6;">· ${esc(label)}</span></td></tr>
+<tr><td style="padding:0;">${body}</td></tr>
+<tr><td style="padding:16px 24px 22px;border-top:1px solid #E3E7EC;font-size:12px;line-height:1.7;color:#556072;">이 메일은 엔투소프트 보안관제센터가 보안관제 서비스 고객사에 보내는 보안 정보입니다.<br>궁금한 점은 이 메일에 회신해 주시면 담당자가 답변드리겠습니다.</td></tr>
+</table></body></html>`;
+}
+const BAD_FILE = /\.(exe|scr|bat|cmd|com|pif|js|jse|vbs|vbe|wsf|wsh|ps1|msi|msp|hta|jar|lnk|iso|img|dll|reg|cpl|chm)$/i;
+const MAX_FILES_BYTES = 6 * 1024 * 1024;
+type PmAttachment = { filename?: string | null; mimeType?: string; contentId?: string; content?: ArrayBuffer | Uint8Array | string };
+function collectFiles(atts: PmAttachment[], html: string) {
+  const files: OutFile[] = [], skipped: string[] = [], branded: string[] = []; let total = 0;
+  for (const a of atts || []) {
+    const cid = (a.contentId || '').replace(/^<|>$/g, '').trim();
+    const name = oneLine(a.filename || (cid ? 'image' : 'file')).slice(0, 150) || 'file';
+    const data = typeof a.content === 'string' ? enc.encode(a.content) : a.content instanceof Uint8Array ? a.content : new Uint8Array(a.content ?? new ArrayBuffer(0));
+    if (BAD_FILE.test(name)) { skipped.push(name); continue; }
+    // 싸이버원 이름이 들어간 문서(정보보호 소식 PDF 등)는 안에 싸이버원 표지가 있어 빼고, 본문만 보냅니다.
+    if (!cid && /싸이버원|cyber\s?one/i.test(name)) { branded.push(name); continue; }
+    if (files.length >= 15 || total + data.length > MAX_FILES_BYTES) { skipped.push(name); continue; }
+    total += data.length;
+    files.push({ filename: name, contentType: safeCtype(oneLine(a.mimeType || '')), contentId: cid && html.includes('cid:' + cid) ? cid : null, b64: b64(data) });
+  }
+  return { files, skipped, branded };
+}
+type Delivery = { id: string; name: string; to: string[]; ok: boolean; reason: string | null; at: string };
+async function bulletinFiles(sql: Sql, mailId: string): Promise<OutFile[]> {
+  return (await sql`select filename, content_type, content_id, encode(data, 'base64') as b64 from public.c1_mail_files where mail_id = ${mailId} order by filename`)
+    .map((f) => ({ filename: f.filename, contentType: f.content_type, contentId: f.content_id, b64: String(f.b64).replace(/\s+/g, '') }));
+}
+/** 사용 중이고 메일 주소가 있는 고객사. 통보·참조·월간 보고서 받는 사람을 모두 합칩니다. */
+async function bulletinTargets(sql: Sql) {
+  const rows = await sql`select id, name, to_addrs, cc_addrs, report_to from public.c1_customers where active order by name`;
+  return rows.map((c) => ({ id: c.id as string, name: c.name as string, to: [...new Set([...(c.to_addrs ?? []), ...(c.cc_addrs ?? []), ...(c.report_to ?? [])].map((x: string) => x.toLowerCase()).filter((x: string) => EMAIL_RE.test(x)))] }))
+    .filter((t) => t.to.length);
+}
+/** 공통 안내를 고객사마다 한 통씩 보냅니다. 앞서 보낸 곳은 건너뜁니다(일부 실패 뒤 다시 보낼 때). */
+async function sendBulletin(d: Deps, s: Settings, mailer: Mailer, mailId: string, actor: string) {
+  const sql = d.sql;
+  const [r] = await sql`select id, subject, html, deliveries from public.c1_mails where id = ${mailId} and type = 'bulletin'`;
+  if (!r) throw new HttpError(404, '공통 안내를 찾지 못했어요.');
+  const files = await bulletinFiles(sql, mailId);
+  const targets = await bulletinTargets(sql);
+  if (!targets.length) {
+    await sql`update public.c1_mails set status = 'failed', reason = '보낼 고객사(사용 중이고 메일 주소가 있는 곳)가 없어요.', attempts = attempts + 1, sent_by = ${actor} where id = ${mailId}`;
+    return { sent: 0, failed: 0, total: 0, test: false };
+  }
+  if (s.mail.testTo) {
+    // 시험 모드: 시험 주소로 한 통만. 상태는 '확인 대기'로 두어 시험 모드를 끈 뒤 고객사에 보낼 수 있게 합니다.
+    const res = await mailer.send({ subject: r.subject, html: r.html, to: targets[0].to, cc: [], files });
+    await sql`update public.c1_mails set status = 'pending', reason = ${res.ok ? `시험 모드: ${s.mail.testTo}로 한 통만 보냈어요. 고객사에는 가지 않았어요. 시험 모드를 끈 뒤 보내면 고객사 ${targets.length}곳에 갑니다.` : res.reason},
+      attempts = attempts + 1, sent_by = ${actor} where id = ${mailId}`;
+    return { sent: res.ok ? 1 : 0, failed: res.ok ? 0 : 1, total: targets.length, test: true };
+  }
+  const prev = (Array.isArray(jsonVal(r.deliveries)) ? jsonVal(r.deliveries) : []) as Delivery[];
+  const done = new Set(prev.filter((x) => x.ok).map((x) => x.id));
+  const results: Delivery[] = prev.filter((x) => x.ok && targets.some((t) => t.id === x.id));
+  let first = true;
+  for (const t of targets) {
+    if (done.has(t.id)) continue;
+    const res = await mailer.send({ subject: r.subject, html: r.html, to: t.to, cc: [], files, noBcc: !first });
+    first = false;
+    results.push({ id: t.id, name: t.name, to: t.to, ok: res.ok, reason: res.reason, at: new Date().toISOString() });
+  }
+  const okN = results.filter((x) => x.ok).length, fail = results.filter((x) => !x.ok);
+  const reason = fail.length ? `고객사 ${targets.length}곳 중 ${okN}곳에 보냈어요. 못 보낸 곳: ${fail.map((x) => x.name).join(', ')} (${fail[0].reason ?? ''})`.slice(0, 900) : null;
+  const all = [...new Set(results.filter((x) => x.ok).flatMap((x) => x.to))];
+  await sql`update public.c1_mails set status = ${fail.length ? 'failed' : 'sent'}, reason = ${reason}, deliveries = ${JSON.stringify(results)}::text::jsonb, to_addrs = ${all}::text[],
+    sent_at = case when ${okN > 0} then now() else sent_at end, attempts = attempts + 1, sent_by = ${actor} where id = ${mailId}`;
+  return { sent: okN, failed: fail.length, total: targets.length, test: false };
+}
+// 보낸 사람 확인(SPF·DMARC)에 실패한 메일은 자동으로 보내지 않습니다. (확인 결과가 없으면 막지 않음)
+function authFailed(headers: { key: string; value: string }[] | undefined) {
+  return (headers || []).some((h) => h.key === 'authentication-results' && /\b(spf|dmarc)=fail\b/i.test(h.value));
+}
+type PmMail = { html?: string; text?: string; date?: string; headers?: { key: string; value: string }[]; attachments?: PmAttachment[] };
+async function storeBulletin(d: Deps, s: Settings, mailer: Mailer, pm: PmMail, subject: string, mid: string, kind: BulletinKind): Promise<'duplicate' | 'pending' | 'sent' | 'failed' | 'test'> {
+  const sql = d.sql;
+  const rawHtml = ctrl(pm.html || ''), text = ctrl(pm.text || '');
+  const src = rawHtml ? sanitizeHtml(rawHtml) : `<div style="padding:20px 24px;white-space:pre-wrap;font-size:14px;line-height:1.7;">${esc(text)}</div>`;
+  const outSubject = brandSubject(subject);
+  const html = brandBulletinHtml(src, outSubject, kind.label);
+  const { files, skipped, branded } = collectFiles(pm.attachments || [], src);
+  const date = pm.date ? new Date(pm.date) : null;
+  const stale = !!date && !isNaN(+date) && Date.now() - +date > s.autoHours * 3600e3;
+  const auth = authFailed(pm.headers);
+  const notes = [
+    skipped.length ? `첨부 ${skipped.length}개는 빼고 보내요(${skipped.join(', ').slice(0, 200)}).` : '',
+    branded.length ? `싸이버원 이름이 들어간 첨부는 빼고 본문만 보내요(${branded.join(', ').slice(0, 200)}).` : '',
+    s.bulletin.auto && auth ? '보낸 사람 확인(SPF·DMARC)에 실패한 메일이라 자동으로 보내지 않았어요. 내용을 확인한 뒤 보내세요.' : '',
+    s.bulletin.auto && !auth && stale ? `받은 지 ${s.autoHours}시간이 지난 안내라 자동으로 보내지 않았어요.` : '',
+  ].filter(Boolean).join(' ') || null;
+  const key = (mid || `subject:${subject}|${pm.date ?? ''}`).slice(0, 300);
+  let row: Row | undefined;
+  try {
+    [row] = await sql`insert into public.c1_mails (type, kind, subject, status, reason, html, source_html, message_id)
+      values ('bulletin', ${kind.kind}, ${outSubject}, 'pending', ${notes}, ${html}, ${src}, ${key})
+      on conflict (message_id) where type = 'bulletin' do nothing returning id`;
+    if (row) for (const f of files) {
+      await sql`insert into public.c1_mail_files (mail_id, filename, content_type, content_id, data) values (${row.id}, ${f.filename}, ${f.contentType}, ${f.contentId}, decode(${f.b64}, 'base64'))`;
+    }
+  } catch (e) {
+    const m = (e as Error).message || '';
+    if (/c1_mails_type_check|c1_mails_status_check|c1_mail_files|column "(kind|source_html|message_id)"|no unique or exclusion constraint/i.test(m)) {
+      throw new Error('공통 안내를 저장할 DB 설정이 없어요. Supabase SQL Editor에서 supabase/upgrade-c1report-bulletin.sql을 실행하세요.');
+    }
+    throw e;
+  }
+  if (!row) return 'duplicate';
+  if (!s.bulletin.auto || auth || stale) return 'pending';
+  const res = await sendBulletin(d, s, mailer, row.id as string, 'system');
+  return res.test ? 'test' : res.failed ? 'failed' : 'sent';
+}
+/** 미리 보기용: 본문 속 그림(cid:)을 data: 주소로 바꿉니다. (보내는 메일은 그대로) */
+function inlinePreview(html: string | null, files: OutFile[]) {
+  if (!html) return html;
+  return files.reduce((h, f) => f.contentId && f.b64.length < 2_000_000 ? h.split('cid:' + f.contentId).join(`data:${safeCtype(f.contentType)};base64,${f.b64}`) : h, html);
+}
+
 /* ───────── 메일 수집 ───────── */
 async function storeEvent(d: Deps, s: Settings, mailer: Mailer, ev: ParsedEvent, sourceHtml: string, messageId: string) {
   const sql = d.sql;
   const [ins] = await sql`insert into public.c1_events (ticket, occurred_at, source_subject, name, category, attack_type, device, action,
       src_ip, src_port, src_country, dst_ip, dst_port, dst_country, reputation, description, recommendation, response, signature, uri, host, detail, source_html, message_id)
     values (${ev.ticket}, ${ev.occurredAt}::text::timestamp, ${ev.sourceSubject}, ${ev.name}, ${ev.category}, ${ev.attackType}, ${ev.device}, ${ev.action},
-      ${ev.srcIp}, ${ev.srcPort}, ${ev.srcCountry}, ${ev.dstIp}, ${ev.dstPort}, ${ev.dstCountry}, ${ev.reputation ? JSON.stringify(ev.reputation) : null}::jsonb,
+      ${ev.srcIp}, ${ev.srcPort}, ${ev.srcCountry}, ${ev.dstIp}, ${ev.dstPort}, ${ev.dstCountry}, ${ev.reputation ? JSON.stringify(ev.reputation) : null}::text::jsonb,
       ${ev.description}, ${ev.recommendation}, ${ev.response}, ${ev.signature}, ${ev.uri}, ${ev.host}, ${ev.detail}, ${sourceHtml || null}, ${messageId || null})
     on conflict (ticket) do nothing returning id`;
   if (!ins) return 'duplicate' as const;
@@ -895,7 +1127,7 @@ export async function ingest(d: Deps, s: Settings, actor: string) {
   const [st] = await sql`update public.c1_ingest_state set lease_until = now() + interval '4 minutes', last_run_at = now()
     where id = 1 and (lease_until is null or lease_until < now()) returning uidvalidity, last_uid`;
   if (!st) return { skipped: true, message: '다른 수집 작업이 진행 중이에요.' };
-  const sum = { fetched: 0, saved: 0, duplicate: 0, skipped: 0, errors: 0, sent: 0, held: 0, failed: 0, remaining: 0 };
+  const sum = { fetched: 0, saved: 0, duplicate: 0, skipped: 0, errors: 0, sent: 0, held: 0, failed: 0, remaining: 0, bulletins: 0 };
   const started = Date.now();
   const mailer = new Mailer(d, s);
   let im: Imap | null = null;
@@ -912,7 +1144,10 @@ export async function ingest(d: Deps, s: Settings, actor: string) {
       await sql`update public.c1_ingest_state set uidvalidity = ${sel.uidvalidity}, last_uid = 0 where id = 1`;
     }
     const since = new Date(Date.now() - s.imap.sinceDays * 86400e3);
-    const crit = last > 0 ? `UID ${last + 1}:* FROM ${imapQuote(s.imap.from)}` : `SINCE ${imapDate(since)} FROM ${imapQuote(s.imap.from)}`;
+    // 보고서를 보내는 주소와 공통 안내를 보내는 주소 모두 (IMAP OR는 앞에 붙이는 방식)
+    const senders = [...new Set([s.imap.from, ...s.bulletin.from])];
+    const fromCrit = senders.slice(1).reduce((acc, x) => `OR ${acc} FROM ${imapQuote(x)}`, `FROM ${imapQuote(senders[0])}`);
+    const crit = last > 0 ? `UID ${last + 1}:* ${fromCrit}` : `SINCE ${imapDate(since)} ${fromCrit}`;
     const uids = (await im.search(crit)).filter((u) => u > last);
     let done = 0;
     for (const uid of uids) {
@@ -924,22 +1159,32 @@ export async function ingest(d: Deps, s: Settings, actor: string) {
       try {
         if (!raw) throw new Error('메일 본문을 받지 못했어요.');
         const pm = await PostalMime.parse(raw);
-        subject = pm.subject || ''; mid = pm.messageId || '';
+        subject = ctrl(pm.subject || ''); mid = ctrl(pm.messageId || '');
+        const html = ctrl(pm.html || ''), text = ctrl(pm.text || '');
         const from = (pm.from?.address || '').toLowerCase();
-        if (from !== s.imap.from) { sum.skipped++; await log(uid, mid, subject, 'skipped', `보낸 사람이 ${from || '(없음)'}이에요.`); }
+        const kind = bulletinKind(subject);
+        if (kind && s.bulletin.from.includes(from)) {
+          const r = await storeBulletin(d, s, mailer, pm as PmMail, subject, mid, kind);
+          if (r === 'duplicate') { sum.duplicate++; await log(uid, mid, subject, 'duplicate', '이미 받은 공통 안내예요.'); }
+          else {
+            sum.saved++; sum.bulletins++; if (r === 'sent') sum.sent++; if (r === 'failed') sum.failed++;
+            await log(uid, mid, subject, 'saved', `공통 안내(${kind.label}): ${r === 'pending' ? '확인 대기' : r === 'sent' ? '모든 고객사에 보냄' : r === 'test' ? '시험 주소로만 보냄' : '일부 고객사에 못 보냄'}`);
+          }
+        }
+        else if (from !== s.imap.from) { sum.skipped++; await log(uid, mid, subject, 'skipped', `보낸 사람이 ${from || '(없음)'}이에요.`); }
         else if (!/탐지/.test(subject)) { sum.skipped++; await log(uid, mid, subject, 'skipped', '이벤트 탐지 보고서 제목이 아니에요.'); }
         else {
-          const ev = parseReport(pm.html || '', pm.text || '', subject, pm.date ? new Date(pm.date) : null);
+          const ev = parseReport(html, text, subject, pm.date ? new Date(pm.date) : null);
           if (!ev) { sum.errors++; await log(uid, mid, subject, 'error', '본문에서 티켓번호를 찾지 못했어요. 보고서 양식이 바뀌었는지 확인하세요.'); }
           else {
-            const r = await storeEvent(d, s, mailer, ev, pm.html ? sanitizeHtml(pm.html) : '', mid);
+            const r = await storeEvent(d, s, mailer, ev, html ? sanitizeHtml(html) : '', mid);
             if (r === 'duplicate') { sum.duplicate++; await log(uid, mid, subject, 'duplicate', `이미 받은 티켓 ${ev.ticket}`); }
             else { sum.saved++; sum[r]++; }
           }
         }
       } catch (e) {
         sum.errors++;
-        await log(uid, mid, subject, 'error', ((e as Error).message || String(e)).slice(0, 500));
+        await log(uid, mid, subject, 'error', ctrl((e as Error).message || String(e)).slice(0, 500));
       }
       await sql`update public.c1_ingest_state set last_uid = greatest(last_uid, ${uid}) where id = 1`;
     }
@@ -986,7 +1231,8 @@ async function route(req: Request, d: Deps, s: Settings, path: string[], q: URLS
   const u = await authenticate(req, d, s);
   const [a, b, c] = path;
 
-  if (a === 'me' && !b && M === 'GET') return { name: u.name, email: u.email, role: u.role };
+  // testMode: C1_TEST_TO가 있으면 모든 메일이 고객사 대신 시험 주소로만 갑니다. 화면에서 알림을 띄웁니다.
+  if (a === 'me' && !b && M === 'GET') return { name: u.name, email: u.email, role: u.role, testMode: !!s.mail.testTo, bulletinAuto: s.bulletin.auto };
 
   if (a === 'customers') {
     if (!b && M === 'GET') return (await sql`select ${custCols} from public.c1_customers c order by c.name, c.created_at`).map(toCustomer);
@@ -1020,7 +1266,7 @@ async function route(req: Request, d: Deps, s: Settings, path: string[], q: URLS
       const [items, [{ total }], counts] = await Promise.all([
         sql`select ${mailCols} from public.c1_mails m where ${where} order by m.created_at desc, m.id desc limit ${size} offset ${(page - 1) * size}`,
         sql`select count(*)::int as total from public.c1_mails m where ${where}`,
-        sql`select coalesce(m.customer_id::text, '_none') as k, count(*)::int as n from public.c1_mails m where ${whereNoCust} group by 1`,
+        sql`select case when m.type = 'bulletin' then '_bulletin' else coalesce(m.customer_id::text, '_none') end as k, count(*)::int as n from public.c1_mails m where ${whereNoCust} group by 1`,
       ]);
       const byCustomer: Record<string, number> = {}; let all = 0;
       for (const r of counts) { byCustomer[r.k] = r.n; all += r.n; }
@@ -1050,10 +1296,31 @@ async function route(req: Request, d: Deps, s: Settings, path: string[], q: URLS
       if (!sent && failed) throw new HttpError(502, `보내지 못했어요. ${lastReason}`.trim());
       return { sent, failed, customerName: cust.name };
     }
+    if (b && !c && M === 'DELETE') {
+      needAdmin(u);
+      const r = await mailById(sql, b);
+      if (!r) throw new HttpError(404, '발송 기록을 찾지 못했어요.');
+      if (r.type !== 'bulletin' || r.status !== 'pending') throw new HttpError(409, '아직 보내지 않은 공통 안내만 지울 수 있어요.');
+      await sql`delete from public.c1_mails where id = ${r.id} and status = 'pending'`;
+      await audit(sql, u.email, 'bulletin.delete', r.id, { subject: r.subject });
+      return null;
+    }
     if (b && !c && M === 'GET') {
       const r = await mailById(sql, b);
       if (!r) throw new HttpError(404, '발송 기록을 찾지 못했어요.');
       const out: Row = { ...toMail(r), html: r.html ?? null };
+      if (r.type === 'bulletin') {
+        const [x] = await sql`select kind, source_html, deliveries from public.c1_mails where id = ${r.id}`;
+        const files = await bulletinFiles(sql, r.id);
+        const targets = await bulletinTargets(sql);
+        out.kind = x?.kind ?? null;
+        out.html = inlinePreview(r.html, files);
+        out.sourceHtml = inlinePreview(x?.source_html ?? null, files);
+        out.deliveries = (jsonVal(x?.deliveries) as Delivery[] | null) ?? [];
+        out.files = files.map((f) => ({ filename: f.filename, inline: !!f.contentId, size: Math.floor(f.b64.length * 3 / 4) }));
+        out.audience = { customers: targets.length, addresses: targets.reduce((n, t) => n + t.to.length, 0) };
+        return out;
+      }
       if (r.type === 'event') {
         const ev = await eventById(sql, r.event_id);
         if (ev) { const e = toEvent(ev); out.event = e; out.sourceHtml = ev.source_html || renderSourceReport(e); }
@@ -1070,7 +1337,25 @@ async function route(req: Request, d: Deps, s: Settings, path: string[], q: URLS
       needAdmin(u);
       const r = await mailById(sql, b);
       if (!r) throw new HttpError(404, '발송 기록을 찾지 못했어요.');
-      if (!['failed', 'queued'].includes(r.status)) throw new HttpError(409, '보내지 못한 메일만 다시 보낼 수 있어요.');
+      if (r.type === 'bulletin') {
+        if (r.status === 'sent') throw new HttpError(409, '이미 모든 고객사에 보낸 안내예요.');
+        // 두 사람이 동시에 눌러도 한 번만 보내도록 먼저 '보내는 중'으로 잡습니다.
+        const [claim] = await sql`update public.c1_mails set status = 'queued', reason = '고객사에 보내는 중이에요.' where id = ${r.id} and type = 'bulletin'
+          and (status in ('pending', 'failed') or (status = 'queued' and coalesce(sent_at, created_at) < now() - interval '10 minutes')) returning id`;
+        if (!claim) throw new HttpError(409, '지금 보내는 중이에요. 잠시 뒤 새로고침해 보세요.');
+        const mailer = new Mailer(d, s);
+        let res;
+        try { res = await sendBulletin(d, s, mailer, r.id, u.email); }
+        catch (e) { await sql`update public.c1_mails set status = ${r.status}, reason = ${((e as Error).message || '').slice(0, 500)} where id = ${r.id} and status = 'queued'`; throw e; }
+        finally { await mailer.close(); }
+        const after = await mailById(sql, r.id);
+        await audit(sql, u.email, 'bulletin.send', r.id, { subject: r.subject, ...res, status: after!.status, reason: after!.reason });
+        if (res.total && !res.sent) throw new HttpError(502, `보내지 못했어요. ${after!.reason ?? ''}`.trim());
+        if (!res.total) throw new HttpError(409, after!.reason ?? '보낼 고객사가 없어요.');
+        return toMail(after!);
+      }
+      // 보낸 메일(sent)도 다시 보낼 수 있습니다. 고객사가 받지 못했다고 할 때, 시험 모드로 보냈던 메일을 실제로 보낼 때 씁니다.
+      if (!['failed', 'queued', 'sent'].includes(r.status)) throw new HttpError(409, r.status === 'held' ? '보류된 통보는 고객사 IP 매칭 화면에서 보내세요.' : '이 메일은 다시 보낼 수 없어요.');
       if (!r.customer_id) throw new HttpError(400, '받는 고객사가 없는 메일은 다시 보낼 수 없어요.');
       const [cust] = await sql`select ${custCols} from public.c1_customers c where c.id = ${r.customer_id}`;
       if (!cust) throw new HttpError(409, '고객사가 지워져 다시 보낼 수 없어요.');
@@ -1145,12 +1430,34 @@ export async function handle(req: Request, d: Deps): Promise<Response> {
   if (req.method === 'OPTIONS') return new Response('ok', { headers });
   const url = new URL(req.url);
   const rest = url.pathname.replace(/^.*?\/c1report(?=\/|$)/, '');
+  const t0 = Date.now();
+  if (req.method === 'POST' && (rest === '' || rest === '/') && /^text\/plain/i.test(req.headers.get('Content-Type') ?? '')) {
+    // 브라우저는 Authorization 헤더가 붙은 요청마다 사전 확인(OPTIONS)을 한 번 더 보냅니다.
+    // 페이지는 그 왕복을 없애려고 {m: 메서드, p: 경로, b: 본문, t: 토큰, k: 공개 키}를 글자 본문 하나로 보냅니다.
+    let env: Row;
+    try {
+      const txt = await req.text();
+      if (txt.length > 300_000) throw new Error('big');
+      env = JSON.parse(txt);
+    } catch (_) { return new Response(JSON.stringify({ message: '요청 내용을 읽지 못했어요.' }), { status: 400, headers }); }
+    const m = String(env?.m ?? ''), p = String(env?.p ?? '');
+    if (!['GET', 'POST', 'PUT', 'DELETE'].includes(m) || !/^\/[A-Za-z0-9/_\-.%?=&:+,~]*$/.test(p) || p.includes('..') || p.length > 2000 || /^\/?($|\?)/.test(p)) {
+      return new Response(JSON.stringify({ message: '요청 형식이 올바르지 않아요.' }), { status: 400, headers });
+    }
+    const h = new Headers({ 'Content-Type': 'application/json' });
+    if (env.t) h.set('Authorization', 'Bearer ' + String(env.t));
+    if (env.k) h.set('apikey', String(env.k));
+    const o = req.headers.get('Origin'); if (o) h.set('Origin', o);
+    const inner = new Request(new URL('/c1report' + p, url.origin).toString(), { method: m, headers: h, body: m === 'GET' || m === 'DELETE' ? undefined : JSON.stringify(env.b ?? {}) });
+    return await handle(inner, d);
+  }
   try {
     let path: string[];
     try { path = rest.split('/').filter(Boolean).map(decodeURIComponent); } catch (_) { throw new HttpError(400, '주소가 올바르지 않아요.'); }
     const out = await route(req, d, s, path, url.searchParams);
-    if (out === null || out === undefined) return new Response(null, { status: 204, headers });
-    return new Response(JSON.stringify(out), { status: 200, headers });
+    const timing = { 'Server-Timing': `app;dur=${Date.now() - t0}` };
+    if (out === null || out === undefined) return new Response(null, { status: 204, headers: { ...headers, ...timing } });
+    return new Response(JSON.stringify(out), { status: 200, headers: { ...headers, ...timing } });
   } catch (e) {
     if (e instanceof HttpError) return new Response(JSON.stringify({ message: e.message }), { status: e.status, headers });
     console.error('c1report', e);

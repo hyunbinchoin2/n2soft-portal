@@ -193,6 +193,10 @@ window.C1_REPORT_CONFIG = {
    - 없거나 사용 중지: `held`, 관리 페이지에 표시
 5. 한 번에 40통, 100초까지 처리하고 나머지는 다음 실행에 이어 갑니다. 동시에 두 번 돌지 않습니다.
 6. 건너뛰거나 읽지 못한 메일은 `c1_ingest_log`에 이유와 함께 남습니다.
+7. 공통 안내: 제목이 `[싸이버원] 정보보호 소식`·`[싸이버원] 보안업데이트`로 시작하고 보낸 사람이 `C1_BULLETIN_FROM`(기본 `C1_IMAP_FROM`)이면 Mail `type: "bulletin"`, `status: "pending"`으로 저장합니다(`message_id`로 중복 방지). 이름을 엔투소프트로 바꾸고 위험한 코드를 지운 HTML과 원본, 그림·첨부(`c1_mail_files`, 실행 파일 제외, 합계 6MB)를 함께 둡니다. `C1_BULLETIN_AUTO=on`이면 바로 보내되, SPF·DMARC 실패나 `C1_AUTO_SEND_HOURS`보다 오래된 메일은 `pending`으로 둡니다.
+   - 보내기: `POST /mails/:id/resend` (관리자). 사용 중인 고객사마다 한 통씩(통보·참조·월간 보고서 주소를 합쳐 To) 보내고, 고객사별 결과를 `deliveries`에 남깁니다. 일부 실패면 `failed`, 다시 보내면 못 보낸 곳에만 갑니다. 이미 `sent`면 409. 시험 모드면 시험 주소로 한 통만 보내고 `pending`으로 둡니다.
+   - 지우기: `DELETE /mails/:id` (관리자, `pending`만).
+   - 목록: `GET /mails?type=bulletin` 또는 `customerId=_bulletin`, `status=pending`. 상세는 `kind`, `deliveries`, `files`, `audience`(보낼 고객사 수·주소 수)를 더 돌려줍니다.
 
 ## 7. 보안 체크리스트
 
