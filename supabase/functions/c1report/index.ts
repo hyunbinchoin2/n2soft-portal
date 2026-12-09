@@ -225,13 +225,14 @@ const mRow = (k: string, v: unknown, mono?: boolean) => `<tr><th align="left" st
 const mSection = (title: string, body: string) => `<tr><td style="padding:6px 28px 18px;"><div style="font-size:15px;font-weight:700;margin:0 0 8px;">${esc(title)}</div>${body}</td></tr>`;
 const mPara = (t: unknown) => `<p style="margin:0;font-size:13.5px;line-height:1.75;">${esc(t)}</p>`;
 
-/** 싸이버원이 실제로 한 조치(차단·격리·삭제·정책 적용 등)가 적혀 있으면 true.
-    비었거나('-', '없음', '해당 없음', '미조치'), 지켜보기만 한 경우('모니터링 중', '고객사 통보')는 false. */
+/** 싸이버원이 실제로 한 조치(차단했음·등록하였음·조치 완료 등)가 적혀 있으면 true.
+    비었거나('-', '없음', '미조치'), 권고만 한 경우('차단 권고드립니다'), 지켜보기만 한 경우('모니터링 중')는 false. */
 export function actionTaken(resp: string | null | undefined) {
   const t = oneLine(String(resp ?? ''));
   if (!t || /^[-–—_.\s]*$/.test(t) || /^(없음|해당\s*(사항\s*)?없음|n\/?a|null|none|미조치)\.?$/i.test(t)) return false;
   if (/(조치|차단|대응)\s*(사항\s*)?(없음|안\s*함|불필요|하지\s*않)|미조치|차단하지\s*않|조치하지\s*않/.test(t)) return false;
-  return /차단|격리|삭제|제거|등록|적용|반영|변경|패치|업데이트|해제|막았|조치(했|하였|함|완료|됨)|block|deny|drop|quarantin/i.test(t);
+  // '했다·완료'처럼 끝난 일만 셉니다. '차단 권고드립니다'(권고)나 '확인됨'(판단)은 조치가 아닙니다.
+  return /(차단|격리|삭제|제거|등록|적용|반영|변경|패치|해제|조치)\s*(을\s*|를\s*)?(했|하였|함|완료|됨|되었|처리)|막았|\b(blocked|dropped|quarantined)\b/i.test(t);
 }
 function renderEventNotice(e: Ev, cust: { name: string }) {
   const deny = e.action === 'Deny';
