@@ -193,6 +193,19 @@ dialog[open]{animation:dlg .22s var(--e)}
 .st-ok{color:#2f7a4a;font-weight:700;white-space:nowrap}
 .st-no{color:#b42318;font-weight:700;white-space:nowrap}
 .top-r{display:flex;gap:6px;align-items:center}
+.snd{flex:none;width:34px;height:34px;border-radius:50%;border:1.5px solid rgba(255,255,255,.45);background:transparent;color:#fff;display:grid;place-items:center;cursor:pointer;padding:0}
+.snd svg{width:17px;height:17px;display:block}
+.snd[aria-pressed="false"]{opacity:.65}
+/* 당첨자 발표: 옅은 글자로 떠 있다가 차례로 또렷해짐 */
+.names span.ghost{opacity:.13;filter:blur(4px);transform:scale(.92);transition:opacity var(--d,1.2s) ease-out,filter var(--d,1.2s) ease-out,transform var(--d,1.2s) var(--e)}
+.names span.ghost.show{opacity:1;filter:blur(0);transform:none}
+.panel.winners.cheer{animation:cheer 1.4s var(--e)}
+@keyframes cheer{0%{box-shadow:0 0 0 0 rgba(242,195,91,.95),0 18px 40px rgba(60,6,9,.28)}100%{box-shadow:0 0 0 28px rgba(242,195,91,0),0 18px 40px rgba(60,6,9,.28)}}
+.panel.winners.cheer .names span:not(.me){animation:shine 1.2s ease-out}
+@keyframes shine{0%{background:var(--gold);color:#3b2600}100%{background:var(--wash)}}
+.win-title.pop{animation:pop .6s var(--e)}
+@keyframes pop{0%{transform:scale(.85);opacity:.3}60%{transform:scale(1.06)}100%{transform:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){.names span.ghost{filter:none;transform:none}.panel.winners.cheer,.panel.winners.cheer .names span,.win-title.pop{animation:none}}
 .res .rl{display:block;font-size:12px;font-weight:700;color:var(--ink-3);margin-bottom:2px}
 .res li.now .rl{color:var(--red-3)}
 .res li.now .no{color:var(--red-3);font-weight:700}
@@ -308,6 +321,7 @@ dialog[open]{animation:dlg .22s var(--e)}
     var started = S.st && S.st.round_no >= 1;
     return h('div', { class: 'top' }, h('a', { href: '../', 'aria-label': '통합 포털로' }, h('img', { src: LOGO, alt: 'N2SOFT' })),
       h('div', { class: 'top-r' },
+        soundBtn(),
         started ? h('button', { class: 'chip', type: 'button', id: 'boardBtn', onclick: openBoard }, '당첨자 보기') : null,
         isAdmin() ? h('button', { class: 'chip' + (hosting() ? ' on' : ''), type: 'button', 'aria-pressed': hosting() ? 'true' : 'false', onclick: function () {
           if (hosting()) LS.del(K_HOST); else LS.set(K_HOST, '1');
@@ -502,9 +516,7 @@ dialog[open]{animation:dlg .22s var(--e)}
     put(app, top(), me.round_no !== r ? mineBar(me) : null, it ? roundHead(r, it) : null,
       inThis ? h('div', { class: 'stage' }, backCard(false)) : null,
       me.round_no === r ? shipBox(me) : (me.item_rank != null ? shipBox(me) : null),
-      h('div', { class: 'panel' },
-        h('h2', null, '이번 라운드 당첨 ' + ws.length + '명'),
-        h('div', { class: 'names' }, ws.map(function (p) { return h('span', { class: p.id === me.id ? 'me' : null }, p.name); })),
+      winnersPanel(r, ws, me, '이번 라운드 당첨 ' + ws.length + '명', '축하해요! 당첨 ' + ws.length + '명',
         nx ? h('p', { class: 'muted', style: 'margin-top:14px;font-size:14px' }, '남은 ' + left().length + '명은 다음 선물 「' + nx.name + '」에 도전해요.') : null),
       boardButton());
     if (inThis) { frontFill(me, r); document.getElementById('card').classList.add('flip'); }
@@ -519,6 +531,7 @@ dialog[open]{animation:dlg .22s var(--e)}
       my ? h('div', { class: 'stage' }, h('div', { class: 'card3d flip' }, h('div', { class: 'in' }, h('div', { class: 'face back' }),
         h('div', { class: 'face front win' }, h('div', { class: 'big', style: 'font-size:26px' }, '내 선물'), h('div', { class: 'what' }, my.name, my.detail ? h('small', null, my.detail) : null))))) : null,
       shipBox(me),
+      (function () { var r = S.st.round_no, it = roundItem(r), ws = winnersOf(r); return it && ws.length ? winnersPanel(r, ws, me, '마지막 선물 「' + it.name + '」 ' + ws.length + '명', '축하해요! 모두 선물을 받았어요') : null; })(),
       lastIt ? h('div', { class: 'panel' }, h('div', { class: 'champ' }, h('div', { class: 'k' }, '1등 선물'), h('div', { class: 'n' }, champ.map(function (p) { return p.name; }).join(', ') || '-'), h('div', { class: 'g' }, lastIt.name))) : null,
       results(true));
   }
@@ -539,6 +552,7 @@ dialog[open]{animation:dlg .22s var(--e)}
   /* 카운트다운 → 카드 뒤집기 → 결과 */
   function playReveal(me) {
     S.anim = true;
+    SUSP = { r: S.st.round_no, t0: null, done: false };   // 카드가 뒤집힌 뒤 이름 발표 → 빵빠레
     app.dataset.view = 'anim:' + S.st.round_no;
     var r = S.st.round_no, inThis = me.round_no === r || me.item_rank == null, won = me.round_no === r, it = roundItem(r);
     if (inThis && boardDlg.open) boardDlg.close();   // 내 카드가 뒤집히는 순간은 놓치지 않게
@@ -560,18 +574,151 @@ dialog[open]{animation:dlg .22s var(--e)}
     })();
   }
 
-  function confetti() {
-    if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  /* ───── 당첨자 발표: 이름이 옅게 떠 있다가 하나씩 또렷해지고(드럼 소리), 다 보이면 빵빠레 ─────
+     SUSP: 지금 발표 중인 라운드의 시간표. 화면이 다시 그려져도 시간표대로 이어서 진행함 */
+  var SUSP = null;
+  function reduceMotion() { return !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); }
+  function winnersPanel(r, ws, me, title, cheerTitle, extra) {
+    var live = !!(SUSP && SUSP.r === r && !SUSP.done && ws.length);
+    if (live && SUSP.t0 == null) startSuspense(r, ws.length, cheerTitle);
+    var now = performance.now();
+    var chips = ws.map(function (p, i) {
+      var c = h('span', { class: ((me && p.id === me.id) ? 'me ' : '') + (live ? 'ghost' : '') }, p.name);
+      if (live) {
+        c.style.setProperty('--d', SUSP.dur + 'ms');
+        var at = SUSP.t0 + SUSP.lead + i * SUSP.gap - now;
+        if (at <= 0) c.classList.add('show'); else setTimeout(function () { c.classList.add('show'); }, at);
+      }
+      return c;
+    });
+    return h('div', { class: 'panel winners', 'data-r': r },
+      h('h2', { class: 'win-title' }, live ? '두근두근… 이번 당첨자는' : title),
+      h('div', { class: 'names' }, chips), extra || null);
+  }
+  function startSuspense(r, n, cheerTitle) {
+    var red = reduceMotion();
+    SUSP.t0 = performance.now();
+    SUSP.lead = red ? 100 : 600;
+    SUSP.dur = red ? 250 : (n <= 1 ? 2600 : 1300);                       // 한 명이면 더 천천히
+    SUSP.gap = red ? 60 : (n <= 1 ? 0 : Math.min(650, 3600 / (n - 1)));   // 여러 명이면 차례로
+    var end = SUSP.lead + Math.max(n - 1, 0) * SUSP.gap + SUSP.dur;
+    drumroll(end);
+    setTimeout(function () {   // 발표 칸이 화면 아래(진행 막대 뒤)에 있으면 보이게 올림
+      var p = document.querySelector('.panel.winners[data-r="' + r + '"]');
+      if (p && SUSP && SUSP.r === r && !SUSP.done && !document.querySelector('dialog[open]')) p.scrollIntoView({ behavior: red ? 'auto' : 'smooth', block: 'center' });
+    }, 350);
+    setTimeout(function () { fanfareNow(r, cheerTitle); }, end + 60);
+  }
+  function fanfareNow(r, cheerTitle) {
+    if (!SUSP || SUSP.r !== r || SUSP.done) return;
+    SUSP.done = true;
+    if (!S.st || S.st.round_no !== r || (S.st.phase !== 'revealed' && S.st.phase !== 'done')) return;   // 그사이 다음 선물로 넘어감
+    var big = S.st.phase === 'done';
+    var played = playFanfare(big);
+    vibrate([70, 40, 70, 40, 260]);
+    var p = document.querySelector('.panel.winners[data-r="' + r + '"]');
+    if (p) {
+      p.querySelectorAll('.ghost').forEach(function (c) { c.classList.add('show'); });
+      p.classList.add('cheer');
+      var t = p.querySelector('.win-title'); if (t) { put(t, cheerTitle); t.classList.add('pop'); }
+    }
+    cannons(big);
+    if (big) setTimeout(function () { cannons(false); }, 900);
+    app.dataset.fanfare = String(r); app.dataset.sound = played ? 'played' : 'off';   // 테스트용 표시
+    if (document.getElementById('boardDlg').open) renderBoard();
+  }
+
+  /* 소리: 휴대폰에서 한 번이라도 화면을 누른 뒤에만 날 수 있음(브라우저 규칙). 위의 스피커 버튼으로 끄고 켬 */
+  var AC = null, NOISE = null, K_SOUND = 'n2gift:sound';
+  function soundOn() { return LS.get(K_SOUND) !== '0'; }
+  function audio() {
+    if (!soundOn()) return null;
+    try {
+      if (!AC) { var C = window.AudioContext || window.webkitAudioContext; if (!C) return null; AC = new C(); }
+      if (AC.state === 'suspended') AC.resume();
+    } catch (e) { return null; }
+    return AC;
+  }
+  function unlockAudio() {
+    var a = audio(); if (!a || a.__ok) return;
+    try { var b = a.createBufferSource(); b.buffer = a.createBuffer(1, 1, 22050); b.connect(a.destination); b.start(0); a.__ok = a.state === 'running'; } catch (e) {}
+  }
+  ['pointerdown', 'touchend', 'keydown'].forEach(function (ev) { document.addEventListener(ev, unlockAudio, { passive: true }); });
+  function soundBtn() {
+    var on = soundOn(), b = h('button', { class: 'snd', type: 'button', 'aria-pressed': on ? 'true' : 'false', 'aria-label': on ? '소리 끄기' : '소리 켜기', title: on ? '소리 끄기' : '소리 켜기', onclick: function () {
+      LS.set(K_SOUND, on ? '0' : '1'); if (!on) { unlockAudio(); playTick(); } render();
+    } });
+    b.innerHTML = on ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/><path d="M19 6a8.5 8.5 0 0 1 0 12"/></svg>'
+      : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M17 9l5 6M22 9l-5 6"/></svg>';
+    return b;
+  }
+  function ready() { var a = audio(); return a && a.state === 'running' ? a : null; }
+  function noise(a) {
+    if (!NOISE) { NOISE = a.createBuffer(1, a.sampleRate * 2, a.sampleRate); var d = NOISE.getChannelData(0); for (var i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+    return NOISE;
+  }
+  function out(a, vol) { var g = a.createGain(), c = a.createDynamicsCompressor(); g.gain.value = vol; g.connect(c); c.connect(a.destination); return g; }
+  function playTick() { var a = ready(); if (!a) return; var t = a.currentTime + .02, o = a.createOscillator(), g = out(a, .15); o.frequency.value = 880; o.connect(g); g.gain.setValueAtTime(.15, t); g.gain.exponentialRampToValueAtTime(.001, t + .12); o.start(t); o.stop(t + .13); }
+  // 드럼 소리: 점점 커지는 스네어 롤
+  function drumroll(ms) {
+    var a = ready(); if (!a) return;
+    var t0 = a.currentTime + .05, end = t0 + ms / 1000, bus = out(a, 1.6), bp = a.createBiquadFilter();
+    bp.type = 'bandpass'; bp.frequency.value = 1800; bp.Q.value = .6; bp.connect(bus);
+    for (var t = t0, i = 0; t < end; t += .045, i++) {
+      var k = (t - t0) / (end - t0), v = (.14 + .56 * k * k) * (i % 2 ? .72 : 1), s = a.createBufferSource(), g = a.createGain();
+      s.buffer = noise(a); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + .004); g.gain.exponentialRampToValueAtTime(.001, t + .07);
+      s.connect(g); g.connect(bp); s.start(t, Math.random() * 1.8, .08);
+    }
+  }
+  // 빵빠레: 빠-바-바-밤~ (금관 소리 흉내) + 심벌
+  function brass(a, bus, f, t, d, v) {
+    var g = a.createGain(), lp = a.createBiquadFilter();
+    lp.type = 'lowpass'; lp.Q.value = 1.5;
+    lp.frequency.setValueAtTime(600, t); lp.frequency.linearRampToValueAtTime(3400, t + .05); lp.frequency.linearRampToValueAtTime(2200, t + Math.min(d, .35));
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + .025); g.gain.setValueAtTime(v * .85, Math.max(t + .03, t + d - .08)); g.gain.linearRampToValueAtTime(0, t + d);
+    lp.connect(g); g.connect(bus);
+    [0, 8, -6].forEach(function (c) { var o = a.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.detune.value = c; o.connect(lp); o.start(t); o.stop(t + d + .02); });
+  }
+  function cymbal(a, bus, t, d) {
+    var s = a.createBufferSource(), hp = a.createBiquadFilter(), g = a.createGain();
+    s.buffer = noise(a); s.loop = true; hp.type = 'highpass'; hp.frequency.value = 6000;
+    g.gain.setValueAtTime(.5, t); g.gain.exponentialRampToValueAtTime(.001, t + d);
+    s.connect(hp); hp.connect(g); g.connect(bus); s.start(t); s.stop(t + d);
+  }
+  function playFanfare(big) {
+    var a = ready(); if (!a) return false;
+    var t = a.currentTime + .03, bus = out(a, .11), G4 = 392, C5 = 523.25, E5 = 659.25, G5 = 783.99, C6 = 1046.5;
+    brass(a, bus, G4, t, .12, 1); brass(a, bus, G4, t + .14, .12, 1); brass(a, bus, G4, t + .28, .12, 1);
+    var s = t + .42, hold = big ? 1.0 : 1.2;
+    [C5, E5, G5].forEach(function (f) { brass(a, bus, f, s, hold, .75); });
+    cymbal(a, bus, s, 1.6);
+    if (big) { [E5, G5, C6].forEach(function (f) { brass(a, bus, f, s + hold, 1.5, .7); }); cymbal(a, bus, s + hold, 2.2); }
+    return true;
+  }
+
+  /* 폭죽: burst(출발점 목록, 지속 시간) */
+  function burst(srcs, life) {
+    if (reduceMotion()) return;
     var cv = h('canvas', { class: 'fx' }); document.body.appendChild(cv);
     var dpr = Math.min(window.devicePixelRatio || 1, 2), W = cv.width = innerWidth * dpr, H = cv.height = innerHeight * dpr, ctx = cv.getContext('2d');
     var cols = ['#f2c35b', '#ffffff', '#ffd98a', '#bc1d22', '#e0a92c'], ps = [];
-    for (var i = 0; i < 140; i++) ps.push({ x: W / 2 + (Math.random() - .5) * W * .3, y: H * .45, vx: (Math.random() - .5) * 16 * dpr, vy: (-Math.random() * 18 - 6) * dpr, s: (4 + Math.random() * 6) * dpr, r: Math.random() * 6, vr: (Math.random() - .5) * .3, c: cols[i % cols.length] });
+    srcs.forEach(function (o) {
+      for (var i = 0; i < o.n; i++) ps.push({ x: o.x * W + (Math.random() - .5) * o.spread * W, y: o.y * H, vx: (o.vx + (Math.random() - .5) * o.jx) * dpr, vy: (o.vy - Math.random() * o.jy) * dpr,
+        s: (4 + Math.random() * 6) * dpr, r: Math.random() * 6, vr: (Math.random() - .5) * .3, c: cols[(Math.random() * cols.length) | 0] });
+    });
     var t0 = performance.now();
     (function fr(t) {
       var el = t - t0; ctx.clearRect(0, 0, W, H);
-      ps.forEach(function (p) { p.vy += .45 * dpr; p.vx *= .99; p.x += p.vx; p.y += p.vy; p.r += p.vr; ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.r); ctx.fillStyle = p.c; ctx.fillRect(-p.s / 2, -p.s / 4, p.s, p.s / 2); ctx.restore(); });
-      if (el < 2600) requestAnimationFrame(fr); else cv.remove();
+      ps.forEach(function (p) { p.vy += .42 * dpr; p.vx *= .99; p.x += p.vx; p.y += p.vy; p.r += p.vr; ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.r); ctx.fillStyle = p.c; ctx.fillRect(-p.s / 2, -p.s / 4, p.s, p.s / 2); ctx.restore(); });
+      if (el < life) requestAnimationFrame(fr); else cv.remove();
     })(t0);
+  }
+  // 내 당첨: 가운데에서 터짐
+  function confetti() { burst([{ x: .5, y: .45, n: 140, spread: .3, vx: 0, jx: 16, vy: -6, jy: 18 }], 2600); }
+  // 빵빠레: 양쪽 아래에서 쏘아 올림
+  function cannons(big) {
+    var n = big ? 130 : 85;
+    burst([{ x: 0, y: 1, n: n, spread: 0, vx: 9, jx: 8, vy: -16, jy: 12 }, { x: 1, y: 1, n: n, spread: 0, vx: -9, jx: 8, vy: -16, jy: 12 }], big ? 3600 : 3000);
   }
 
   /* ───── 선물별 당첨자 (진행 중에도 누구나) ───── */
@@ -590,11 +737,12 @@ dialog[open]{animation:dlg .22s var(--e)}
       h('ul', { class: 'res' }, rs.map(function (it, i) {
         var r = i + 1, ws = S.players.filter(function (p) { return p.item_rank === it.rank; });
         var opened = r < cur || (r === cur && (st.phase === 'revealed' || st.phase === 'done')), now = r === cur && st.phase === 'intro';
+        if (opened && SUSP && SUSP.r === r && !SUSP.done) { opened = false; now = true; }   // 발표 중에는 화면에서 먼저
         return h('li', { class: now ? 'now' : null },
           h('span', { class: 'rl' }, (r === rs.length ? '마지막 라운드' : r + '라운드') + (now ? ' · 지금 추첨 중' : '')),
           h('div', { class: 'h' }, it.name, h('span', null, (opened ? ws.length : 0) + ' / ' + qtyOf(it) + '명')),
           opened ? h('div', { class: 'names' }, ws.map(function (p) { return h('span', { class: me && p.id === me.id ? 'me' : null }, p.name); }))
-            : h('div', { class: 'no' }, now ? '곧 공개해요' : '아직 열지 않았어요'));
+            : h('div', { class: 'no' }, now ? (SUSP && SUSP.r === r && !SUSP.done ? '지금 발표 중이에요' : '곧 공개해요') : '아직 열지 않았어요'));
       })));
   }
 
