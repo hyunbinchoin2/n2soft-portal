@@ -3,7 +3,7 @@
 --
 -- 참가자는 포털에 로그인한 직원입니다. 이름은 포털 계정 이름을 씁니다.
 -- 진행(마감·소개·공개)은 포털 관리자가 하고, 관리자도 같은 화면에서 참가할 수 있습니다.
--- 선물은 정해 둔 순서(seq)대로 엽니다. 순서를 안 정했으면 순위가 낮은 것(숫자가 큰 것)부터 엽니다.
+-- 여는 순서: seq를 정해 둔 선물은 그 라운드에 고정(예: 키보드 = 1라운드), 나머지는 참가 마감 때 서버가 무작위로 섞습니다.
 -- 뽑힌 사람은 그 선물을 받고 빠지고, 남은 사람은 다음 선물에 도전합니다. 마지막 선물은 남은 사람이 모두 받습니다.
 -- 추첨은 이 DB 안에서 하므로 진행자도 결과를 고를 수 없습니다.
 -- 선물이 정해진 사람은 배송지를 넣고, 관리자가 한 번에 내려받습니다.
@@ -20,9 +20,15 @@ create table if not exists public.gift_items (
   detail   text check (detail is null or length(detail) <= 120),
   qty      int not null check (qty between 1 and 200),
   draw_qty int check (draw_qty is null or draw_qty between 0 and 200),  -- 참가 마감 때 정한 실제 추첨 개수
-  seq      int check (seq is null or seq between 1 and 50)              -- 여는 순서(1이 첫 라운드)
+  seq      int check (seq is null or seq between 1 and 50),             -- 고정 순서(1이 첫 라운드). 비우면 무작위
+  draw_seq int                                                          -- 참가 마감 때 정한 실제 여는 순서
 );
 alter table public.gift_items add column if not exists seq int check (seq is null or seq between 1 and 50);
+alter table public.gift_items add column if not exists draw_seq int;
+-- 선물 사진(작은 JPEG를 글자로 바꿔 넣은 값). 따로 받은 '선물 사진 입력' SQL로 넣습니다.
+alter table public.gift_items add column if not exists image text;
+alter table public.gift_items drop constraint if exists gift_items_image_check;
+alter table public.gift_items add constraint gift_items_image_check check (image is null or (image ~ '^data:image/(jpeg|png|webp);base64,' and length(image) < 400000));
 
 create table if not exists public.gift_players (
   id        uuid primary key default gen_random_uuid(),
@@ -113,10 +119,10 @@ language sql security definer set search_path = public as $$
   update public.gift_state set players = (select count(*) from public.gift_players), updated_at = now() where id = 1;
 $$;
 
--- r번째 라운드의 선물 (추첨 개수가 0인 선물은 건너뜀, 정한 순서대로. 순서가 없으면 순위 숫자가 큰 것부터)
+-- r번째 라운드의 선물 (추첨 개수가 0인 선물은 건너뜀, 마감 때 정한 순서대로)
 create or replace function public.gift_round_rank(p_round int) returns int
 language sql stable security definer set search_path = public as $$
-  select rank from public.gift_items where coalesce(draw_qty, 0) > 0 order by coalesce(seq, 1000), rank desc offset greatest(p_round - 1, 0) limit 1;
+  select rank from public.gift_items where coalesce(draw_qty, 0) > 0 order by coalesce(draw_seq, seq, 1000), rank desc offset greatest(p_round - 1, 0) limit 1;
 $$;
 
 create or replace function public.gift_need_admin() returns void
@@ -229,7 +235,7 @@ begin
 end $$;
 
 -- 참가 마감: 인원에 맞춰 실제 추첨 개수를 정합니다.
--- 참가자가 선물보다 적으면 가장 낮은 순위 선물부터 개수를 줄입니다(좋은 선물은 그대로).
+-- 참가자가 선물보다 적으면 가장 낮은 순위 선물(키보드)부터 빠진 사람 수만큼 개수를 줄입니다(좋은 선물은 그대로).
 create or replace function public.gift_admin_close() returns void
 language plpgsql security definer set search_path = public as $$
 declare st public.gift_state; p int; g int; extra int; it record; cut int;
@@ -242,7 +248,7 @@ begin
   if g = 0 then raise exception using errcode = 'P0001', message = '선물 목록이 비어 있어요. 선물 목록 입력 SQL을 먼저 실행하세요.'; end if;
   if p = 0 then raise exception using errcode = 'P0001', message = '참가자가 없어요.'; end if;
   if p > g then raise exception using errcode = 'P0001', message = format('참가자 %s명이 선물 %s개보다 많아요. 명단을 정리하거나 선물을 늘리세요.', p, g); end if;
-  update public.gift_items set draw_qty = qty;
+  update public.gift_items set draw_qty = qty where rank > 0;   -- Supabase는 where 없는 update/delete를 막음
   extra := g - p;
   for it in select rank, qty from public.gift_items order by rank desc loop
     exit when extra <= 0;
@@ -250,6 +256,17 @@ begin
     update public.gift_items set draw_qty = qty - cut where rank = it.rank;
     extra := extra - cut;
   end loop;
+  -- 여는 순서: seq를 정해 둔 선물은 그 자리, 나머지는 남은 자리에 무작위로(진행자도 미리 알 수 없음)
+  with slots as (
+    select gs.pos, row_number() over (order by gs.pos) as k
+      from generate_series(1, (select count(*) from public.gift_items)::int) as gs(pos)
+     where gs.pos not in (select x.seq from public.gift_items x where x.seq is not null)
+  ), shuffled as (
+    select x.rank, row_number() over (order by random()) as k from public.gift_items x where x.seq is null
+  )
+  update public.gift_items i
+     set draw_seq = coalesce(i.seq, (select s.pos from shuffled f join slots s on s.k = f.k where f.rank = i.rank))
+   where i.rank > 0;
   update public.gift_state set phase = 'ready', round_no = 0, revealed_at = null, updated_at = now() where id = 1;
 end $$;
 
@@ -260,7 +277,7 @@ begin
   perform public.gift_need_admin();
   select * into st from public.gift_state where id = 1 for update;
   if st.phase <> 'ready' then raise exception using errcode = 'P0001', message = '추첨을 시작한 뒤에는 참가를 다시 열 수 없어요.'; end if;
-  update public.gift_items set draw_qty = null;
+  update public.gift_items set draw_qty = null, draw_seq = null where rank > 0;   -- 다시 마감하면 순서도 새로 섞음
   update public.gift_state set phase = 'join', updated_at = now() where id = 1;
 end $$;
 
@@ -322,8 +339,8 @@ language plpgsql security definer set search_path = public as $$
 begin
   perform public.gift_need_admin();
   if p_confirm is distinct from '초기화' then raise exception using errcode = 'P0001', message = '확인 글자가 맞지 않아요.'; end if;
-  delete from public.gift_players;   -- 배송지도 함께 지워짐
-  update public.gift_items set draw_qty = null;
+  delete from public.gift_players where id is not null;   -- 배송지도 함께 지워짐
+  update public.gift_items set draw_qty = null, draw_seq = null where rank > 0;
   update public.gift_state set phase = 'join', round_no = 0, players = 0, revealed_at = null, updated_at = now() where id = 1;
 end $$;
 

@@ -193,6 +193,17 @@ dialog[open]{animation:dlg .22s var(--e)}
 .st-ok{color:#2f7a4a;font-weight:700;white-space:nowrap}
 .st-no{color:#b42318;font-weight:700;white-space:nowrap}
 .top-r{display:flex;gap:6px;align-items:center}
+/* 선물 사진 */
+img.th{display:block;object-fit:contain;background:#fff;border-radius:10px;flex:none}
+.lineup.with-th li{grid-template-columns:44px 46px 1fr auto}
+.lineup img.th,.lineup .th-none{width:46px;height:46px;border:1px solid var(--line)}
+.gift-hero{width:min(30vw,116px);height:min(30vw,116px);margin:14px auto 0;padding:8px;border-radius:22px;box-shadow:0 14px 30px rgba(50,4,7,.3)}
+.face img.th{width:min(30vw,104px);height:min(30vw,104px);margin-top:12px;border-radius:16px}
+.mine img.th{width:34px;height:34px;border-radius:8px}
+.res .gn{display:flex;align-items:center;gap:10px;min-width:0}
+.res img.th{width:40px;height:40px;border:1px solid var(--line)}
+.res .h{align-items:center}
+.champ img.th{width:84px;height:84px;margin:0 auto 10px;border:1px solid var(--line);border-radius:16px}
 .snd{flex:none;width:34px;height:34px;border-radius:50%;border:1.5px solid rgba(255,255,255,.45);background:transparent;color:#fff;display:grid;place-items:center;cursor:pointer;padding:0}
 .snd svg{width:17px;height:17px;display:block}
 .snd[aria-pressed="false"]{opacity:.65}
@@ -288,7 +299,7 @@ dialog[open]{animation:dlg .22s var(--e)}
   };
   var app = document.getElementById('app'), bar = document.getElementById('hostbar');
   var sb = null;
-  var S = { st: null, items: [], players: [], me: null, myShip: null, ships: null, anim: false, fails: 0, lastKey: '', loading: false, again: false, busy: false };
+  var S = { st: null, items: [], players: [], me: null, img: {}, imgRanks: '', myShip: null, ships: null, anim: false, fails: 0, lastKey: '', loading: false, again: false, busy: false };
   var LOGO = '../assets/n2soft-logo.png';
 
   /* ───── 작은 도구 ───── */
@@ -332,8 +343,11 @@ dialog[open]{animation:dlg .22s var(--e)}
 
   /* ───── 상태에서 계산 ───── */
   function qtyOf(i) { return i.draw_qty == null ? i.qty : i.draw_qty; }
-  // 여는 순서: 정해 둔 순서(seq), 없으면 등수가 낮은 것부터
-  function rounds() { return S.items.filter(function (i) { return qtyOf(i) > 0; }).sort(function (a, b) { return ((a.seq == null ? 1000 : a.seq) - (b.seq == null ? 1000 : b.seq)) || (b.rank - a.rank); }); }
+  // 여는 순서: 참가 마감 때 서버가 정한 순서(draw_seq). 마감 전에는 고정 라운드(seq)만 정해져 있음
+  function ord(i) { return i.draw_seq != null ? i.draw_seq : i.seq != null ? i.seq : 1000; }
+  function rounds() { return S.items.filter(function (i) { return qtyOf(i) > 0; }).sort(function (a, b) { return (ord(a) - ord(b)) || (b.rank - a.rank); }); }
+  function shuffled() { return S.items.some(function (i) { return i.draw_seq != null; }); }   // 순서가 정해졌는지
+  function firstFixed() { return S.items.filter(function (i) { return i.seq === 1; })[0] || null; }
   function best() { return rounds().slice().sort(function (a, b) { return a.rank - b.rank; })[0] || null; }
   function roundItem(r) { return rounds()[r - 1] || null; }
   function itemByRank(rk) { return S.items.filter(function (i) { return i.rank === rk; })[0] || null; }
@@ -348,6 +362,16 @@ dialog[open]{animation:dlg .22s var(--e)}
     if (r.error) { var e = new Error(r.error.message || '요청을 처리하지 못했어요.'); e.code = r.error.code; e.status = r.status; throw e; }
     return r.data;
   }
+  async function loadImages() {
+    try {
+      var r = await sb.from('gift_items').select('rank,image');
+      if (r.error) return;
+      S.img = {};
+      (r.data || []).forEach(function (x) { if (x.image && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(x.image)) S.img[x.rank] = x.image; });
+    } catch (e) { /* 사진이 없어도 진행 */ }
+  }
+  function thumb(rank, cls) { var src = S.img[rank]; return src ? h('img', { class: 'th' + (cls ? ' ' + cls : ''), src: src, alt: '', decoding: 'async' }) : null; }
+  function hasImg() { for (var k in S.img) return true; return false; }
   async function loadMyShip() {
     var p = meP();
     if (!p || p.item_rank == null) { S.myShip = null; return; }
@@ -369,12 +393,14 @@ dialog[open]{animation:dlg .22s var(--e)}
       var key = st.updated_at + '|' + st.phase + '|' + st.round_no + '|' + st.players;
       if (force || key !== S.lastKey || !S.items.length) {
         var both = await Promise.all([
-          sb.from('gift_items').select('rank,name,detail,qty,draw_qty,seq').order('rank', { ascending: false }),
+          sb.from('gift_items').select('rank,name,detail,qty,draw_qty,seq,draw_seq').order('rank', { ascending: false }),
           sb.from('gift_players').select('id,name,item_rank,round_no,won_at').order('joined_at', { ascending: true })
         ]);
         if (both[0].error) throw both[0].error;
         if (both[1].error) throw both[1].error;
         S.items = both[0].data || []; S.players = both[1].data || []; S.st = st; S.lastKey = key;
+        var rks = S.items.map(function (i) { return i.rank; }).join(',');
+        if (rks !== S.imgRanks) { S.imgRanks = rks; await loadImages(); }   // 사진은 처음 한 번만
         if (S.me && S.me.player_id && !meP()) S.me.player_id = null;   // 명단에서 빠짐
         await loadMyShip();
         if (hosting() || document.getElementById('adminDlg').open) await loadShips();
@@ -419,10 +445,13 @@ dialog[open]{animation:dlg .22s var(--e)}
 
   function lineup(cur) {
     var rs = rounds(), n = rs.length;
-    return h('ol', { class: 'lineup' }, rs.map(function (it, i) {
-      var r = i + 1, cls = [r === n ? 'final' : '', cur && r < cur ? 'done' : '', cur && r === cur ? 'now' : ''].filter(Boolean).join(' ');
+    var withTh = hasImg(), open = !shuffled();
+    if (open) rs = rs.slice().sort(function (a, b) { return (a.seq != null ? a.seq : 1000) - (b.seq != null ? b.seq : 1000) || (a.rank - b.rank); });
+    return h('ol', { class: 'lineup' + (withTh ? ' with-th' : '') }, rs.map(function (it, i) {
+      var r = i + 1, cls = open ? '' : [r === n ? 'final' : '', cur && r < cur ? 'done' : '', cur && r === cur ? 'now' : ''].filter(Boolean).join(' ');
       return h('li', { class: cls || null },
-        h('span', { class: 'rn' }, r === n ? '마지막' : r + '라운드'),
+        h('span', { class: 'rn' }, open ? (it.seq != null ? it.seq + '라운드' : '무작위') : r === n ? '마지막' : r + '라운드'),
+        withTh ? (thumb(it.rank) || h('span', { class: 'th-none' })) : null,
         h('span', { class: 'nm' }, it.name, it.detail ? h('small', null, it.detail) : null),
         h('span', { class: 'q' }, '×' + qtyOf(it)));
     }));
@@ -441,7 +470,7 @@ dialog[open]{animation:dlg .22s var(--e)}
         h('h2', null, S.me.name + '님, 참가하시겠어요?'),
         h('p', { class: 'muted', style: 'margin-top:6px;font-size:14px' }, '포털 계정 이름으로 참가해요. 지금 ' + S.st.players + '명이 들어와 있어요.'),
         btn),
-      h('div', { class: 'panel' }, h('h2', null, '오늘의 선물'), h('p', { class: 'muted', style: 'margin-top:4px;font-size:14px' }, '아래 순서대로 열어요. 뽑히면 그 선물을 받고, 안 뽑히면 다음 선물에 도전해요.'), lineup(0)),
+      h('div', { class: 'panel' }, h('h2', null, '오늘의 선물'), h('p', { class: 'muted', style: 'margin-top:4px;font-size:14px' }, orderNote() + ' 뽑히면 그 선물을 받고, 안 뽑히면 다음 선물에 도전해요.'), lineup(0)),
       h('p', { class: 'note' }, '추첨은 서버에서 해서 진행자도 결과를 고를 수 없어요.'));
   }
 
@@ -463,12 +492,17 @@ dialog[open]{animation:dlg .22s var(--e)}
         h('p', { class: 'muted' }, '지금 들어온 사람'),
         h('div', { class: 'big-num count' }, st.players + '명'),
         h('p', { class: 'muted', style: 'font-size:14px;margin-top:4px' }, '선물은 모두 ' + total() + '개')),
-      h('div', { class: 'panel' }, h('h2', null, '오늘의 선물'), lineup(0)));
+      h('div', { class: 'panel' }, h('h2', null, st.phase === 'ready' ? '여는 순서가 정해졌어요' : '오늘의 선물'), h('p', { class: 'muted', style: 'margin-top:4px;font-size:14px' }, st.phase === 'ready' ? '이 순서대로 열어요.' : orderNote()), lineup(0)));
+  }
+  function orderNote() {
+    if (shuffled()) return '아래 순서대로 열어요.';
+    var f = firstFixed();
+    return (f ? '첫 선물은 「' + f.name + '」예요. 나머지는 ' : '') + '참가를 마감할 때 무작위로 순서가 정해져요.';
   }
 
   function mineBar(me) {
     var it = itemByRank(me.item_rank);
-    return it ? h('div', { class: 'mine' }, h('span', null, '내 선물 ', h('b', null, it.name), ' · ' + me.round_no + '라운드에 확정')) : null;
+    return it ? h('div', { class: 'mine' }, thumb(it.rank), h('span', null, '내 선물 ', h('b', null, it.name), ' · ' + me.round_no + '라운드에 확정')) : null;
   }
   // 배송지 안내: 선물이 정해진 사람에게
   function shipBox(me) {
@@ -481,6 +515,7 @@ dialog[open]{animation:dlg .22s var(--e)}
     var n = rounds().length;
     return h('div', { class: 'round' },
       h('span', { class: 'pill' }, r === n ? '마지막 라운드' : 'ROUND ' + r + ' / ' + n),
+      thumb(it.rank, 'gift-hero'),
       h('div', { class: 'gift' }, it.name),
       it.detail ? h('div', { class: 'gift-d' }, it.detail) : null,
       h('div', { class: 'gift-q' }, qtyOf(it) + '명에게'));
@@ -507,7 +542,7 @@ dialog[open]{animation:dlg .22s var(--e)}
   function frontFill(me, r) {
     var it = roundItem(r), won = me.round_no === r, nx = roundItem(r + 1), f = document.getElementById('front');
     if (!f || !it) return;
-    if (won) { f.className = 'face front win'; put(f, h('div', { class: 'big' }, '당첨!'), h('div', { class: 'what' }, it.name, it.detail ? h('small', null, it.detail) : null)); }
+    if (won) { f.className = 'face front win'; put(f, h('div', { class: 'big' }, '당첨!'), thumb(it.rank), h('div', { class: 'what' }, it.name, it.detail ? h('small', null, it.detail) : null)); }
     else { f.className = 'face front'; put(f, h('div', { class: 'big' }, '통과!'), h('div', { class: 'what' }, '다음 선물에 도전해요'), nx ? h('div', { class: 'next' }, '다음: ' + nx.name) : null); }
   }
 
@@ -529,10 +564,10 @@ dialog[open]{animation:dlg .22s var(--e)}
       h('h1', null, '추첨 끝!'),
       h('p', { class: 'sub' }, '모두 선물을 받았어요. 즐거운 연말 보내세요.'),
       my ? h('div', { class: 'stage' }, h('div', { class: 'card3d flip' }, h('div', { class: 'in' }, h('div', { class: 'face back' }),
-        h('div', { class: 'face front win' }, h('div', { class: 'big', style: 'font-size:26px' }, '내 선물'), h('div', { class: 'what' }, my.name, my.detail ? h('small', null, my.detail) : null))))) : null,
+        h('div', { class: 'face front win' }, h('div', { class: 'big', style: 'font-size:26px' }, '내 선물'), thumb(my.rank), h('div', { class: 'what' }, my.name, my.detail ? h('small', null, my.detail) : null))))) : null,
       shipBox(me),
       (function () { var r = S.st.round_no, it = roundItem(r), ws = winnersOf(r); return it && ws.length ? winnersPanel(r, ws, me, '마지막 선물 「' + it.name + '」 ' + ws.length + '명', '축하해요! 모두 선물을 받았어요') : null; })(),
-      lastIt ? h('div', { class: 'panel' }, h('div', { class: 'champ' }, h('div', { class: 'k' }, '1등 선물'), h('div', { class: 'n' }, champ.map(function (p) { return p.name; }).join(', ') || '-'), h('div', { class: 'g' }, lastIt.name))) : null,
+      lastIt ? h('div', { class: 'panel' }, h('div', { class: 'champ' }, thumb(lastIt.rank), h('div', { class: 'k' }, '1등 선물'), h('div', { class: 'n' }, champ.map(function (p) { return p.name; }).join(', ') || '-'), h('div', { class: 'g' }, lastIt.name))) : null,
       results(true));
   }
 
@@ -541,7 +576,7 @@ dialog[open]{animation:dlg .22s var(--e)}
     var list = h('ul', { class: 'res' }, rs.map(function (it) {
       var ws = S.players.filter(function (p) { return p.item_rank === it.rank; });
       return h('li', null,
-        h('div', { class: 'h' }, it.name, h('span', null, ws.length + ' / ' + qtyOf(it))),
+        h('div', { class: 'h' }, h('div', { class: 'gn' }, thumb(it.rank), h('div', null, it.name)), h('span', null, ws.length + ' / ' + qtyOf(it))),
         ws.length ? h('div', { class: 'names' }, ws.map(function (p) { return h('span', { class: p.id === myId ? 'me' : null }, p.name); })) : h('div', { class: 'no' }, '아직 열지 않았어요'));
     }));
     var d = h('details', { class: 'more' }, h('summary', null, '선물별 당첨자 보기'), h('div', { class: 'panel', style: 'margin-top:10px' }, list));
@@ -740,7 +775,7 @@ dialog[open]{animation:dlg .22s var(--e)}
         if (opened && SUSP && SUSP.r === r && !SUSP.done) { opened = false; now = true; }   // 발표 중에는 화면에서 먼저
         return h('li', { class: now ? 'now' : null },
           h('span', { class: 'rl' }, (r === rs.length ? '마지막 라운드' : r + '라운드') + (now ? ' · 지금 추첨 중' : '')),
-          h('div', { class: 'h' }, it.name, h('span', null, (opened ? ws.length : 0) + ' / ' + qtyOf(it) + '명')),
+          h('div', { class: 'h' }, h('div', { class: 'gn' }, thumb(it.rank), h('div', null, it.name)), h('span', null, (opened ? ws.length : 0) + ' / ' + qtyOf(it) + '명')),
           opened ? h('div', { class: 'names' }, ws.map(function (p) { return h('span', { class: me && p.id === me.id ? 'me' : null }, p.name); }))
             : h('div', { class: 'no' }, now ? (SUSP && SUSP.r === r && !SUSP.done ? '지금 발표 중이에요' : '곧 공개해요') : '아직 열지 않았어요'));
       })));
@@ -841,9 +876,9 @@ dialog[open]{animation:dlg .22s var(--e)}
           return h('span', null, p.name, st.phase === 'join' ? h('button', { type: 'button', 'aria-label': p.name + ' 빼기', title: '빼기', onclick: function (e) { if (confirm(p.name + '님을 명단에서 뺄까요?')) hostDo(e.currentTarget, 'gift_admin_remove', { p_id: p.id }); } }, '×') : null);
         }))),
       h('div', { class: 'sec' },
-        h('h3', null, '추첨 순서'),
+        h('h3', null, shuffled() ? '추첨 순서' : '선물 (순서는 참가 마감 때 무작위로 정해짐)'),
         h('table', { class: 'plan' }, h('tbody', null, rs.map(function (x, i) {
-          return h('tr', null, h('td', { class: 'r' }, i + 1 === rs.length ? '마지막' : (i + 1) + 'R'), h('td', null, x.name), h('td', { class: 'q' }, x.draw_qty != null && x.draw_qty !== x.qty ? [h('s', null, '×' + x.qty), ' '] : null, '×' + qtyOf(x)));
+          return h('tr', null, h('td', { class: 'r' }, !shuffled() ? (x.seq != null ? x.seq + 'R' : '무작위') : i + 1 === rs.length ? '마지막' : (i + 1) + 'R'), h('td', null, x.name), h('td', { class: 'q' }, x.draw_qty != null && x.draw_qty !== x.qty ? [h('s', null, '×' + x.qty), ' '] : null, '×' + qtyOf(x)));
         }))),
         S.items.some(function (x) { return x.draw_qty != null && x.draw_qty < x.qty; }) ? h('div', { class: 'warn' }, '참가자가 선물보다 적어서, 낮은 순위 선물부터 개수를 줄였어요.') : null),
       h('div', { class: 'sec' },
