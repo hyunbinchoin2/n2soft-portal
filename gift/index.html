@@ -1,0 +1,759 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#9b171c">
+<meta name="robots" content="noindex">
+<title>연말 선물 추첨 · 엔투소프트</title>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="icon" href="../assets/favicon-32.png">
+<style>
+/* 연말 선물 추첨: 고깃집 테이블에서 각자 휴대폰으로 보는 화면
+   바탕은 로고 빨강을 깊게, 카드와 판은 흰색, 강조는 금색 하나. 큰 글씨, 큰 버튼. */
+:root{
+  --red:#9b171c; --red-2:#7f1216; --red-3:#bc1d22; --gold:#f2c35b; --gold-2:#e0a92c;
+  --ink:#15181d; --ink-2:#4b515a; --ink-3:#6b7079; --line:#e4e6ea; --wash:#f3f4f6;
+  --on:#fff; --on-2:rgba(255,255,255,.78); --on-3:rgba(255,255,255,.6);
+  --font:'Pretendard Variable',Pretendard,-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif;
+  --e:cubic-bezier(.2,.8,.2,1);
+}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%;background:var(--red)}
+body{margin:0;min-height:100vh;min-height:100dvh;color:var(--on);font:16px/1.55 var(--font);-webkit-font-smoothing:antialiased;word-break:keep-all;
+  background:radial-gradient(120% 70% at 50% -10%,#c22a2f 0,var(--red) 55%,var(--red-2) 100%) fixed;overflow-x:hidden}
+button,input{font:inherit;color:inherit}
+[hidden]{display:none!important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.wrap{max-width:520px;margin:0 auto;padding:calc(14px + env(safe-area-inset-top)) 18px calc(40px + env(safe-area-inset-bottom))}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}
+.top img{height:18px;filter:brightness(0) invert(1);display:block}
+.top .tag{font-size:12.5px;font-weight:600;color:var(--on-2);border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:2px 10px}
+h1{margin:0;font-size:30px;line-height:1.2;letter-spacing:-.03em;font-weight:800}
+h2{margin:0;font-size:20px;letter-spacing:-.02em;font-weight:700}
+p{margin:0}
+.sub{color:var(--on-2);margin-top:8px}
+.panel{background:#fff;color:var(--ink);border-radius:22px;padding:22px 20px;margin-top:18px;box-shadow:0 18px 40px rgba(60,6,9,.28)}
+.panel h2{color:var(--ink)}
+.panel .muted{color:var(--ink-2)}
+.field{display:grid;gap:8px;margin-top:16px}
+.field label{font-weight:700;font-size:15px}
+.input{height:54px;border:1.5px solid #cfd3d9;border-radius:14px;padding:0 16px;font-size:18px;background:#fff;color:var(--ink);outline:0}
+.input:focus{border-color:var(--ink);box-shadow:0 0 0 4px rgba(21,24,29,.08)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:54px;padding:0 20px;border-radius:14px;border:0;font-weight:700;font-size:17px;cursor:pointer;
+  background:var(--red-3);color:#fff;width:100%;transition:transform .1s,background-color .15s;-webkit-tap-highlight-color:transparent}
+.btn:active:not(:disabled){transform:scale(.98)}
+.btn:disabled{opacity:.5;cursor:default}
+.btn.gold{background:var(--gold);color:#3b2600}
+.btn.line{background:#fff;color:var(--ink);border:1.5px solid #cfd3d9}
+.btn.ghost{background:transparent;color:var(--on);border:1.5px solid rgba(255,255,255,.45)}
+.btn.small{min-height:40px;font-size:14.5px;padding:0 14px;border-radius:11px;width:auto}
+.err{color:#b42318;font-weight:600;font-size:14px;margin-top:8px}
+.note{font-size:13px;color:var(--on-3);margin-top:22px;text-align:center}
+.count{font-variant-numeric:tabular-nums}
+
+/* 선물 순서 */
+.lineup{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:2px}
+.lineup li{display:grid;grid-template-columns:44px 1fr auto;gap:10px;align-items:center;padding:10px 4px;border-top:1px solid var(--line)}
+.lineup li:first-child{border-top:0}
+.lineup .rn{font-size:12.5px;font-weight:700;color:var(--ink-3)}
+.lineup .nm{font-weight:600;font-size:15px;line-height:1.35}
+.lineup .nm small{display:block;font-weight:400;color:var(--ink-3);font-size:12.5px}
+.lineup .q{font-weight:700;font-variant-numeric:tabular-nums}
+.lineup li.final .nm{color:var(--red-3)}
+.lineup li.done{opacity:.45}
+.lineup li.now{background:#fff7e2;border-radius:12px;border-top-color:transparent}
+.lineup li.now + li{border-top-color:transparent}
+
+/* 라운드 */
+.round{text-align:center;margin-top:4px}
+.pill{display:inline-block;font-size:13px;font-weight:800;letter-spacing:.06em;background:rgba(0,0,0,.22);border-radius:999px;padding:4px 12px;font-variant-numeric:tabular-nums}
+.gift{font-size:26px;font-weight:800;letter-spacing:-.03em;line-height:1.25;margin-top:12px}
+.gift-d{color:var(--on-2);font-size:14px;margin-top:4px}
+.gift-q{display:inline-block;margin-top:10px;font-weight:800;font-size:18px;color:var(--gold)}
+.odds{margin-top:18px;font-size:15px;color:var(--on-2)}
+.odds b{color:#fff;font-size:22px;font-variant-numeric:tabular-nums}
+.mine{display:flex;align-items:center;gap:10px;background:rgba(0,0,0,.2);border-radius:14px;padding:10px 14px;margin-bottom:14px;font-size:14px}
+.mine b{color:var(--gold)}
+
+/* 카드 */
+.stage{position:relative;margin:22px auto 0;width:min(70vw,260px)}
+.card3d{width:100%;aspect-ratio:5/7;perspective:1300px}
+.card3d .in{position:relative;width:100%;height:100%;transform-style:preserve-3d;transition:transform 1s var(--e)}
+.card3d.flip .in{transform:rotateY(180deg)}
+.face{position:absolute;inset:0;border-radius:22px;backface-visibility:hidden;-webkit-backface-visibility:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:22px;text-align:center;box-shadow:0 22px 44px rgba(50,4,7,.38)}
+.back{background:#fff;border:8px solid #fff;background-image:repeating-linear-gradient(45deg,#fff 0 11px,#f9e3e4 11px 22px)}
+.back .em{width:92px;height:92px;border-radius:50%;background:var(--red-3);display:grid;place-items:center;box-shadow:0 0 0 8px #fff}
+.back .em img{width:64px;filter:brightness(0) invert(1)}
+.card3d.wait .in{animation:bob 2.6s ease-in-out infinite}
+@keyframes bob{50%{transform:translateY(-8px) rotate(-1.2deg)}}
+.front{transform:rotateY(180deg);background:#fff;color:var(--ink)}
+.front.win{background:linear-gradient(165deg,#fffaf0 0,#fde7b3 55%,var(--gold) 100%)}
+.front .big{font-size:34px;font-weight:900;letter-spacing:-.04em;line-height:1.1}
+.front.win .big{color:var(--red-3)}
+.front .what{margin-top:14px;font-weight:700;font-size:17px;line-height:1.35}
+.front .what small{display:block;font-weight:400;font-size:13px;color:var(--ink-2);margin-top:4px}
+.front .next{margin-top:14px;font-size:14px;color:var(--ink-2)}
+.tap{margin-top:14px;text-align:center;color:var(--on-2);font-size:14px}
+
+/* 카운트다운 */
+.cd{position:fixed;inset:0;z-index:40;display:grid;place-items:center;background:rgba(80,8,12,.55);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+.cd span{font-size:min(44vw,220px);font-weight:900;line-height:1;color:#fff;font-variant-numeric:tabular-nums;animation:pop .7s var(--e) both;text-shadow:0 10px 40px rgba(0,0,0,.35)}
+@keyframes pop{from{transform:scale(1.6);opacity:0}to{transform:none;opacity:1}}
+canvas.fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:50}
+
+/* 결과 */
+.names{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.names span{background:var(--wash);border-radius:999px;padding:4px 11px;font-size:14px;font-weight:600}
+.names span.me{background:var(--gold);color:#3b2600}
+.res{list-style:none;margin:8px 0 0;padding:0}
+.res li{padding:12px 0;border-top:1px solid var(--line)}
+.res li:first-child{border-top:0}
+.res .h{display:flex;justify-content:space-between;gap:10px;font-weight:700;font-size:15px}
+.res .h span{color:var(--ink-3);font-weight:600;font-size:13px;white-space:nowrap}
+.res .no{color:var(--ink-3);font-size:13.5px;margin-top:4px}
+details.more{margin-top:18px}
+details.more summary{list-style:none;cursor:pointer;text-align:center;color:var(--on);font-weight:700;padding:12px;border:1.5px solid rgba(255,255,255,.4);border-radius:14px}
+details.more summary::-webkit-details-marker{display:none}
+.champ{text-align:center;padding:6px 0 2px}
+.champ .k{font-size:13px;font-weight:700;color:var(--red-3);letter-spacing:.04em}
+.champ .n{font-size:30px;font-weight:900;letter-spacing:-.03em;margin-top:4px}
+.champ .g{color:var(--ink-2);margin-top:2px}
+
+/* 진행자 */
+.host-bar{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.host-bar .btn{flex:1}
+.plist{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.plist span{display:inline-flex;align-items:center;gap:4px;background:var(--wash);border-radius:999px;padding:4px 6px 4px 12px;font-size:14px;font-weight:600}
+.plist button{border:0;background:transparent;width:26px;height:26px;border-radius:50%;cursor:pointer;color:var(--ink-3);font-size:16px;line-height:1}
+.plist button:hover{background:#e4e6ea;color:var(--ink)}
+.linkbox{display:flex;gap:8px;margin-top:10px}
+.linkbox code{flex:1;background:var(--wash);border-radius:11px;padding:10px 12px;font:600 13px/1.4 var(--font);overflow-wrap:anywhere;color:var(--ink)}
+.plan{width:100%;border-collapse:collapse;margin-top:10px;font-size:14.5px}
+.plan td{padding:9px 4px;border-top:1px solid var(--line)}
+.plan td.q{text-align:right;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.plan td.r{color:var(--ink-3);font-weight:700;font-size:12.5px;width:54px}
+.plan s{color:var(--ink-3)}
+.big-num{font-size:40px;font-weight:900;letter-spacing:-.03em;font-variant-numeric:tabular-nums;line-height:1.1}
+.warn{background:#fdf5e6;color:#8a5a00;border-radius:12px;padding:10px 12px;font-size:14px;margin-top:12px}
+
+.net{position:fixed;left:50%;top:calc(10px + env(safe-area-inset-top));transform:translateX(-50%);z-index:60;background:var(--ink);color:#fff;font-size:13.5px;padding:8px 14px;border-radius:999px;box-shadow:0 8px 24px rgba(0,0,0,.3)}
+.toast{position:fixed;left:50%;bottom:calc(22px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:70;background:var(--ink);color:#fff;padding:12px 18px;border-radius:14px;font-size:15px;max-width:calc(100vw - 32px);box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.spin{width:28px;height:28px;border:3px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;animation:sp .8s linear infinite;margin:60px auto 0}
+@keyframes sp{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* 진행자 막대: 화면 아래에 붙어 있음(관리자가 진행자 모드를 켰을 때) */
+body.hosting .wrap{padding-bottom:calc(170px + env(safe-area-inset-bottom))}
+.hostbar{position:fixed;left:0;right:0;bottom:0;z-index:30;background:#fff;color:var(--ink);border-radius:20px 20px 0 0;box-shadow:0 -10px 30px rgba(40,4,7,.3);padding:14px 16px calc(14px + env(safe-area-inset-bottom))}
+.hostbar .in{max-width:520px;margin:0 auto}
+.hostbar .lbl{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13.5px;color:var(--ink-2);margin-bottom:10px}
+.hostbar .lbl b{color:var(--red-3);font-weight:800;letter-spacing:.04em}
+.hostbar .row{display:flex;gap:8px}
+.hostbar .row .btn{flex:1}
+.hostbar .row .btn.line{flex:0 0 auto;width:auto;padding:0 16px}
+.chip{border:1.5px solid rgba(255,255,255,.45);background:transparent;color:#fff;border-radius:999px;padding:3px 12px;font-size:12.5px;font-weight:700;cursor:pointer}
+.chip.on{background:var(--gold);border-color:var(--gold);color:#3b2600}
+
+/* 창(배송지, 관리) */
+dialog{border:0;border-radius:22px;padding:0;width:min(520px,calc(100vw - 20px));max-height:calc(100dvh - 30px);color:var(--ink);box-shadow:0 24px 64px rgba(0,0,0,.4)}
+dialog::backdrop{background:rgba(40,4,7,.55)}
+dialog[open]{animation:dlg .22s var(--e)}
+@keyframes dlg{from{opacity:0;transform:translateY(10px)}}
+.dlg-h{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:20px 20px 6px}
+.dlg-h h2{color:var(--ink)}
+.dlg-x{border:0;background:var(--wash);width:36px;height:36px;border-radius:50%;font-size:18px;cursor:pointer;color:var(--ink-2)}
+.dlg-b{padding:8px 20px 20px;overflow:auto}
+.dlg-b .field{margin-top:12px}
+.dlg-b .field label{font-size:14px}
+.dlg-b .input{height:48px;font-size:16px}
+.seg2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.seg2 label{display:flex;align-items:center;justify-content:center;gap:6px;min-height:48px;border:1.5px solid #cfd3d9;border-radius:12px;font-weight:700;cursor:pointer}
+.seg2 input{position:absolute;opacity:0;pointer-events:none}
+.seg2 label:has(input:checked){border-color:var(--ink);background:var(--ink);color:#fff}
+.privacy{font-size:12.5px;color:var(--ink-3);margin-top:12px}
+.opt{font-weight:400;color:var(--ink-3);font-size:12.5px}
+
+/* 배송지 안내 */
+.ship{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px;padding:14px 16px;border-radius:16px;background:#fff;color:var(--ink)}
+.ship.need{background:var(--gold);color:#3b2600}
+.ship p{font-size:14.5px;font-weight:700;line-height:1.4}
+.ship p small{display:block;font-weight:500;font-size:12.5px;opacity:.8}
+.ship .btn{width:auto;min-height:42px;font-size:14.5px;padding:0 14px;flex:none}
+.ship.need .btn{background:var(--ink)}
+
+/* 관리 */
+.sec{margin-top:18px}
+.sec h3{margin:0;font-size:15.5px;font-weight:800}
+.ship-list{list-style:none;margin:8px 0 0;padding:0}
+.ship-list li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid var(--line);font-size:14px}
+.ship-list li span{min-width:0}
+.ship-list li small{display:block;color:var(--ink-3);font-size:12.5px}
+.st-ok{color:#2f7a4a;font-weight:700;white-space:nowrap}
+.st-no{color:#b42318;font-weight:700;white-space:nowrap}
+.top-r{display:flex;gap:6px;align-items:center}
+.res .rl{display:block;font-size:12px;font-weight:700;color:var(--ink-3);margin-bottom:2px}
+.res li.now .rl{color:var(--red-3)}
+.res li.now .no{color:var(--red-3);font-weight:700}
+.board-sum{display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 6px}
+.board-sum span{background:var(--wash);border-radius:10px;padding:6px 10px;font-size:13.5px;font-weight:600}
+.board-sum span.mine-g{background:var(--gold);color:#3b2600}
+.btn.ghost{background:transparent;color:var(--on);border:1.5px solid rgba(255,255,255,.45);margin-top:18px}
+.linkbtn{border:0;background:none;color:var(--ink);text-decoration:underline;font-weight:700;cursor:pointer;padding:6px;font-size:13.5px;white-space:nowrap}
+</style>
+</head>
+<body>
+<div class="wrap" id="app" aria-live="polite"><div class="spin" role="status" aria-label="불러오는 중"></div></div>
+<div class="hostbar" id="hostbar" hidden></div>
+<div class="net" id="net" hidden>연결이 불안정해요. 자동으로 다시 연결하고 있어요.</div>
+
+<dialog id="shipDlg" aria-labelledby="shipTitle">
+  <form id="shipForm" method="dialog" novalidate>
+    <div class="dlg-h"><h2 id="shipTitle">선물 받을 곳</h2><button class="dlg-x" type="button" data-close aria-label="닫기">×</button></div>
+    <div class="dlg-b">
+      <p class="muted" id="shipWho" style="font-size:14px"></p>
+      <div class="seg2" role="radiogroup" aria-label="받는 방법">
+        <label><input type="radio" name="mode" value="ship" checked>택배로 받기</label>
+        <label><input type="radio" name="mode" value="office">회사에서 받기</label>
+      </div>
+      <div id="shipFields">
+        <div class="field"><label for="sRecipient">받는 분</label><input class="input" id="sRecipient" maxlength="30" autocomplete="name"></div>
+        <div class="field"><label for="sPhone">휴대폰 번호</label><input class="input" id="sPhone" inputmode="tel" autocomplete="tel" placeholder="010-1234-5678" maxlength="16"></div>
+        <div class="field"><label for="sZip">우편번호 <span class="opt">(알면)</span></label><input class="input" id="sZip" inputmode="numeric" autocomplete="postal-code" maxlength="5" placeholder="예: 06236"></div>
+        <div class="field"><label for="sAddr1">주소</label><input class="input" id="sAddr1" maxlength="200" autocomplete="address-line1" placeholder="도로명 주소"></div>
+        <div class="field"><label for="sAddr2">상세 주소</label><input class="input" id="sAddr2" maxlength="100" autocomplete="address-line2" placeholder="동, 호수"></div>
+      </div>
+      <div class="field"><label for="sMemo">메모 <span class="opt">(선택)</span></label><input class="input" id="sMemo" maxlength="100" placeholder="예: 문 앞에 놓아 주세요"></div>
+      <p class="err" id="shipErr" role="alert" hidden></p>
+      <button class="btn" type="submit" id="shipSave" style="margin-top:16px">저장</button>
+      <p class="privacy">배송에만 쓰고, 본인과 관리자만 볼 수 있어요. 배송이 끝나면 지워요.</p>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="boardDlg" aria-labelledby="boardTitle">
+  <div class="dlg-h"><h2 id="boardTitle">선물별 당첨자</h2><button class="dlg-x" type="button" data-close aria-label="닫기">×</button></div>
+  <div class="dlg-b" id="boardBody"></div>
+</dialog>
+
+<dialog id="adminDlg" aria-labelledby="adminTitle">
+  <div class="dlg-h"><h2 id="adminTitle">진행 관리</h2><button class="dlg-x" type="button" data-close aria-label="닫기">×</button></div>
+  <div class="dlg-b">
+    <form id="addForm" class="sec" style="display:flex;gap:8px;margin-top:4px">
+      <input class="input" id="addName" maxlength="40" placeholder="포털 계정이 없는 사람 이름" style="height:46px;font-size:15px">
+      <button class="btn line small" type="submit">추가</button>
+    </form>
+    <div id="adminBody"></div>
+  </div>
+</dialog>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
+<script src="../config.js"></script>
+<script>
+(function () {
+  'use strict';
+  /* 연말 선물 추첨 (카드 뒤집기 서바이벌), 포털 로그인으로 참가
+     - 참가자: 포털에 로그인한 직원. 이름은 포털 계정 이름. '참가하기'를 누르면 들어옴.
+     - 진행자: 포털 관리자가 '진행' 버튼을 켜면 아래에 진행 막대가 나옴. 관리자도 참가자로 함께 할 수 있음.
+     - 추첨은 DB 함수(gift_admin_reveal)가 함. 이 화면은 결과를 보여 주기만 함.
+     - 선물이 정해지면 배송지를 넣고, 관리자는 '진행 관리'에서 한 번에 내려받음.
+     - 진행 상태가 바뀌면 Supabase 실시간 알림으로 바로, 알림이 끊겨도 3초마다 확인해서 따라감. */
+  var CFG = window.PORTAL_CONFIG || {};
+  var SB_URL = CFG.SUPABASE_URL, SB_KEY = CFG.SUPABASE_KEY;
+  var K_SEEN = 'n2gift:seen', K_HOST = 'n2gift:host', SSO_KEY = 'n2gift:sso-at';
+  var LS = {
+    get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+    del: function (k) { try { localStorage.removeItem(k); } catch (e) {} }
+  };
+  // 포털과 같은 로그인 저장 규칙: '로그인 상태 유지'면 localStorage, 아니면 sessionStorage
+  var authStorage = {
+    getItem: function (k) { try { var v = sessionStorage.getItem(k); return v !== null ? v : localStorage.getItem(k); } catch (e) { return null; } },
+    setItem: function (k, v) { try { if (localStorage.getItem('n2portal:keep') === '1') { localStorage.setItem(k, v); sessionStorage.removeItem(k); } else { sessionStorage.setItem(k, v); localStorage.removeItem(k); } } catch (e) {} },
+    removeItem: function (k) { try { localStorage.removeItem(k); sessionStorage.removeItem(k); } catch (e) {} }
+  };
+  var app = document.getElementById('app'), bar = document.getElementById('hostbar');
+  var sb = null;
+  var S = { st: null, items: [], players: [], me: null, myShip: null, ships: null, anim: false, fails: 0, lastKey: '', loading: false, again: false, busy: false };
+  var LOGO = '../assets/n2soft-logo.png';
+
+  /* ───── 작은 도구 ───── */
+  function h(tag, attrs) {
+    var el = document.createElement(tag);
+    if (attrs) for (var k in attrs) {
+      var v = attrs[k];
+      if (v == null || v === false) continue;
+      if (k === 'class') el.className = v;
+      else if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2), v);
+      else el.setAttribute(k, v === true ? '' : v);
+    }
+    for (var i = 2; i < arguments.length; i++) add(el, arguments[i]);
+    return el;
+  }
+  function add(el, c) {
+    if (c == null || c === false) return;
+    if (Array.isArray(c)) { c.forEach(function (x) { add(el, x); }); return; }
+    el.appendChild(c.nodeType ? c : document.createTextNode(String(c)));
+  }
+  function put(el) { el.textContent = ''; for (var i = 1; i < arguments.length; i++) add(el, arguments[i]); }
+  function toast(msg) { var t = h('div', { class: 'toast', role: 'status' }, msg); document.body.appendChild(t); setTimeout(function () { t.remove(); }, 3200); }
+  function vibrate(p) { try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} }
+  var wake = null;
+  function keepAwake() { try { if (navigator.wakeLock && !wake) navigator.wakeLock.request('screen').then(function (w) { wake = w; w.addEventListener('release', function () { wake = null; }); }).catch(function () {}); } catch (e) {} }
+  function pct(n, of) { return of ? Math.round(n / of * 100) : 0; }
+  function isAdmin() { return !!(S.me && S.me.is_admin); }
+  function hosting() { return isAdmin() && LS.get(K_HOST) === '1'; }
+  function top() {
+    var started = S.st && S.st.round_no >= 1;
+    return h('div', { class: 'top' }, h('a', { href: '../', 'aria-label': '통합 포털로' }, h('img', { src: LOGO, alt: 'N2SOFT' })),
+      h('div', { class: 'top-r' },
+        started ? h('button', { class: 'chip', type: 'button', id: 'boardBtn', onclick: openBoard }, '당첨자 보기') : null,
+        isAdmin() ? h('button', { class: 'chip' + (hosting() ? ' on' : ''), type: 'button', 'aria-pressed': hosting() ? 'true' : 'false', onclick: function () {
+          if (hosting()) LS.del(K_HOST); else LS.set(K_HOST, '1');
+          render();
+        } }, hosting() ? '진행 중' : '진행하기') : (started ? null : h('span', { class: 'tag' }, '2026 연말'))));
+  }
+  function boardButton() { return h('button', { class: 'btn ghost', type: 'button', onclick: openBoard }, '선물별 당첨자 전체 보기'); }
+
+  /* ───── 상태에서 계산 ───── */
+  function qtyOf(i) { return i.draw_qty == null ? i.qty : i.draw_qty; }
+  // 여는 순서: 정해 둔 순서(seq), 없으면 등수가 낮은 것부터
+  function rounds() { return S.items.filter(function (i) { return qtyOf(i) > 0; }).sort(function (a, b) { return ((a.seq == null ? 1000 : a.seq) - (b.seq == null ? 1000 : b.seq)) || (b.rank - a.rank); }); }
+  function best() { return rounds().slice().sort(function (a, b) { return a.rank - b.rank; })[0] || null; }
+  function roundItem(r) { return rounds()[r - 1] || null; }
+  function itemByRank(rk) { return S.items.filter(function (i) { return i.rank === rk; })[0] || null; }
+  function left() { return S.players.filter(function (p) { return p.item_rank == null; }); }
+  function meP() { return S.me && S.me.player_id ? S.players.filter(function (p) { return p.id === S.me.player_id; })[0] || null : null; }
+  function winnersOf(r) { return S.players.filter(function (p) { return p.round_no === r; }); }
+  function total() { return rounds().reduce(function (n, i) { return n + qtyOf(i); }, 0); }
+
+  /* ───── 서버 ───── */
+  async function call(fn, args) {
+    var r = await sb.rpc(fn, args || {});
+    if (r.error) { var e = new Error(r.error.message || '요청을 처리하지 못했어요.'); e.code = r.error.code; e.status = r.status; throw e; }
+    return r.data;
+  }
+  async function loadMyShip() {
+    var p = meP();
+    if (!p || p.item_rank == null) { S.myShip = null; return; }
+    var r = await sb.from('gift_shipping').select('player_id,mode,recipient,phone,zipcode,address1,address2,memo,updated_at').eq('player_id', p.id);
+    if (!r.error) S.myShip = (r.data && r.data[0]) || null;
+  }
+  async function loadShips() {
+    if (!isAdmin()) return;
+    try { S.ships = await call('gift_admin_shipping'); } catch (e) { S.ships = null; }
+  }
+  async function pull(force) {
+    if (S.loading) { S.again = true; return; }
+    S.loading = true;
+    try {
+      var r = await sb.from('gift_state').select('phase,round_no,players,revealed_at,updated_at').eq('id', 1);
+      if (r.error) throw r.error;
+      var st = r.data && r.data[0];
+      if (!st) throw new Error('setup');
+      var key = st.updated_at + '|' + st.phase + '|' + st.round_no + '|' + st.players;
+      if (force || key !== S.lastKey || !S.items.length) {
+        var both = await Promise.all([
+          sb.from('gift_items').select('rank,name,detail,qty,draw_qty,seq').order('rank', { ascending: false }),
+          sb.from('gift_players').select('id,name,item_rank,round_no,won_at').order('joined_at', { ascending: true })
+        ]);
+        if (both[0].error) throw both[0].error;
+        if (both[1].error) throw both[1].error;
+        S.items = both[0].data || []; S.players = both[1].data || []; S.st = st; S.lastKey = key;
+        if (S.me && S.me.player_id && !meP()) S.me.player_id = null;   // 명단에서 빠짐
+        await loadMyShip();
+        if (hosting() || document.getElementById('adminDlg').open) await loadShips();
+        render();
+      }
+      S.fails = 0; document.getElementById('net').hidden = true;
+    } catch (e) {
+      if (e && (e.message === 'setup' || e.code === 'PGRST205' || e.code === '42P01')) { fatal('준비가 안 됐어요', '추첨 DB 설정이 아직 없어요. 진행자에게 알려 주세요.'); return; }
+      S.fails++; if (S.fails >= 2) document.getElementById('net').hidden = false;
+    } finally {
+      S.loading = false;
+      if (S.again) { S.again = false; pull(); }
+    }
+  }
+  function fatal(title, msg, action) {
+    put(app, h('div', { class: 'top' }, h('img', { src: LOGO, alt: 'N2SOFT' })), h('div', { class: 'panel' }, h('h2', null, title), h('p', { class: 'muted', style: 'margin-top:8px' }, msg), action || null));
+  }
+
+  /* ───── 화면 ───── */
+  function render() {
+    if (!S.st) return;
+    renderBar();
+    if (document.getElementById('boardDlg').open) renderBoard();
+    if (S.anim) return;
+    draw();
+    if (!S.anim) app.dataset.view = S.st.phase + ':' + S.st.round_no;   // 테스트용 표시: 연출이 끝난 뒤에만
+    if (document.getElementById('adminDlg').open) renderAdmin();
+  }
+  function draw() {
+    var st = S.st, me = meP();
+    if (!me) return st.phase === 'join' ? viewJoin() : viewClosed();
+    if (st.phase === 'join' || st.phase === 'ready') return viewWait(me);
+    if (st.phase === 'intro') return viewRound(me);
+    // 공개됨: 처음 보는 공개면 카운트다운과 카드 뒤집기
+    var seen = Number(LS.get(K_SEEN + ':' + me.id) || 0);
+    if (st.round_no > seen) {
+      LS.set(K_SEEN + ':' + me.id, String(st.round_no));
+      if (Date.now() - Date.parse(st.revealed_at || 0) < 90000) return playReveal(me);
+    }
+    return st.phase === 'done' ? viewFinal(me) : viewResult(me);
+  }
+
+  function lineup(cur) {
+    var rs = rounds(), n = rs.length;
+    return h('ol', { class: 'lineup' }, rs.map(function (it, i) {
+      var r = i + 1, cls = [r === n ? 'final' : '', cur && r < cur ? 'done' : '', cur && r === cur ? 'now' : ''].filter(Boolean).join(' ');
+      return h('li', { class: cls || null },
+        h('span', { class: 'rn' }, r === n ? '마지막' : r + '라운드'),
+        h('span', { class: 'nm' }, it.name, it.detail ? h('small', null, it.detail) : null),
+        h('span', { class: 'q' }, '×' + qtyOf(it)));
+    }));
+  }
+
+  function viewJoin() {
+    var btn = h('button', { class: 'btn', type: 'button', style: 'margin-top:16px', onclick: async function () {
+      keepAwake(); btn.disabled = true;
+      try { S.me.player_id = await call('gift_join'); LS.set(K_SEEN + ':' + S.me.player_id, '0'); await pull(true); }
+      catch (e) { btn.disabled = false; toast(e.message); }
+    } }, '참가하기');
+    put(app, top(),
+      h('h1', null, '연말 선물 추첨'),
+      h('p', { class: 'sub' }, '카드를 뒤집어 선물을 받아요. 모두 하나씩 받아요.'),
+      h('div', { class: 'panel' },
+        h('h2', null, S.me.name + '님, 참가하시겠어요?'),
+        h('p', { class: 'muted', style: 'margin-top:6px;font-size:14px' }, '포털 계정 이름으로 참가해요. 지금 ' + S.st.players + '명이 들어와 있어요.'),
+        btn),
+      h('div', { class: 'panel' }, h('h2', null, '오늘의 선물'), h('p', { class: 'muted', style: 'margin-top:4px;font-size:14px' }, '아래 순서대로 열어요. 뽑히면 그 선물을 받고, 안 뽑히면 다음 선물에 도전해요.'), lineup(0)),
+      h('p', { class: 'note' }, '추첨은 서버에서 해서 진행자도 결과를 고를 수 없어요.'));
+  }
+
+  function viewClosed() {
+    put(app, top(),
+      h('h1', null, '연말 선물 추첨'),
+      h('div', { class: 'panel' },
+        h('h2', null, '참가 신청이 마감됐어요'),
+        h('p', { class: 'muted', style: 'margin-top:8px' }, '참가하지 못했다면 진행자에게 말씀해 주세요. 결과는 아래에서 볼 수 있어요.')),
+      results(S.st.phase === 'done'));
+  }
+
+  function viewWait(me) {
+    var st = S.st;
+    put(app, top(),
+      h('h1', null, me.name + '님, 입장 완료!'),
+      h('p', { class: 'sub' }, st.phase === 'ready' ? '참가를 마감했어요. 곧 첫 선물을 열어요.' : '진행자가 시작하면 이 화면에 카드가 나와요. 화면을 켜 두세요.'),
+      h('div', { class: 'panel', style: 'text-align:center' },
+        h('p', { class: 'muted' }, '지금 들어온 사람'),
+        h('div', { class: 'big-num count' }, st.players + '명'),
+        h('p', { class: 'muted', style: 'font-size:14px;margin-top:4px' }, '선물은 모두 ' + total() + '개')),
+      h('div', { class: 'panel' }, h('h2', null, '오늘의 선물'), lineup(0)));
+  }
+
+  function mineBar(me) {
+    var it = itemByRank(me.item_rank);
+    return it ? h('div', { class: 'mine' }, h('span', null, '내 선물 ', h('b', null, it.name), ' · ' + me.round_no + '라운드에 확정')) : null;
+  }
+  // 배송지 안내: 선물이 정해진 사람에게
+  function shipBox(me) {
+    if (!me || me.item_rank == null) return null;
+    var s = S.myShip;
+    if (!s) return h('div', { class: 'ship need' }, h('p', null, '선물 받을 곳을 알려 주세요', h('small', null, '택배 주소나 회사 수령을 골라요')), h('button', { class: 'btn', type: 'button', onclick: function () { openShip(me); } }, '배송지 입력'));
+    return h('div', { class: 'ship' }, h('p', null, '배송지 입력 완료', h('small', null, s.mode === 'office' ? '회사에서 받기' : (s.address1 || '') + (s.address2 ? ' ' + s.address2 : ''))), h('button', { class: 'btn line', type: 'button', onclick: function () { openShip(me); } }, '수정'));
+  }
+  function roundHead(r, it) {
+    var n = rounds().length;
+    return h('div', { class: 'round' },
+      h('span', { class: 'pill' }, r === n ? '마지막 라운드' : 'ROUND ' + r + ' / ' + n),
+      h('div', { class: 'gift' }, it.name),
+      it.detail ? h('div', { class: 'gift-d' }, it.detail) : null,
+      h('div', { class: 'gift-q' }, qtyOf(it) + '명에게'));
+  }
+  function backCard(waiting) {
+    return h('div', { class: 'card3d' + (waiting ? ' wait' : ''), id: 'card' },
+      h('div', { class: 'in' },
+        h('div', { class: 'face back' }, h('div', { class: 'em' }, h('img', { src: LOGO, alt: '' }))),
+        h('div', { class: 'face front', id: 'front' })));
+  }
+
+  function viewRound(me) {
+    var r = S.st.round_no, it = roundItem(r), l = left().length, inPlay = me.item_rank == null, q = it ? qtyOf(it) : 0;
+    var last = r === rounds().length;
+    put(app, top(), mineBar(me), shipBox(me),
+      it ? roundHead(r, it) : null,
+      inPlay ? h('div', { class: 'stage' }, backCard(true)) : null,
+      inPlay ? h('p', { class: 'odds', style: 'text-align:center' }, last ? h('b', null, '마지막까지 남았어요!') : ['이번에 뽑힐 확률 ', h('b', null, pct(q, l) + '%'), ' · ' + l + '명 중 ' + q + '명']) :
+        h('div', { class: 'panel', style: 'text-align:center' }, h('p', { class: 'muted' }, '남은 사람'), h('div', { class: 'big-num count' }, l + '명'), h('p', { class: 'muted', style: 'font-size:14px;margin-top:4px' }, '이번 라운드는 구경해요.')),
+      inPlay ? h('p', { class: 'tap' }, last ? '남은 사람 모두 이 선물을 받아요. 진행자가 공개하면 확정돼요.' : '진행자가 공개하면 카드가 뒤집혀요. 뽑히면 이 선물, 안 뽑히면 다음 선물에 도전!') : null,
+      boardButton());
+  }
+
+  function frontFill(me, r) {
+    var it = roundItem(r), won = me.round_no === r, nx = roundItem(r + 1), f = document.getElementById('front');
+    if (!f || !it) return;
+    if (won) { f.className = 'face front win'; put(f, h('div', { class: 'big' }, '당첨!'), h('div', { class: 'what' }, it.name, it.detail ? h('small', null, it.detail) : null)); }
+    else { f.className = 'face front'; put(f, h('div', { class: 'big' }, '통과!'), h('div', { class: 'what' }, '다음 선물에 도전해요'), nx ? h('div', { class: 'next' }, '다음: ' + nx.name) : null); }
+  }
+
+  function viewResult(me) {
+    var r = S.st.round_no, it = roundItem(r), ws = winnersOf(r), inThis = me.round_no === r || me.item_rank == null, nx = roundItem(r + 1);
+    put(app, top(), me.round_no !== r ? mineBar(me) : null, it ? roundHead(r, it) : null,
+      inThis ? h('div', { class: 'stage' }, backCard(false)) : null,
+      me.round_no === r ? shipBox(me) : (me.item_rank != null ? shipBox(me) : null),
+      h('div', { class: 'panel' },
+        h('h2', null, '이번 라운드 당첨 ' + ws.length + '명'),
+        h('div', { class: 'names' }, ws.map(function (p) { return h('span', { class: p.id === me.id ? 'me' : null }, p.name); })),
+        nx ? h('p', { class: 'muted', style: 'margin-top:14px;font-size:14px' }, '남은 ' + left().length + '명은 다음 선물 「' + nx.name + '」에 도전해요.') : null),
+      boardButton());
+    if (inThis) { frontFill(me, r); document.getElementById('card').classList.add('flip'); }
+  }
+
+  function viewFinal(me) {
+    var lastIt = best(), champ = lastIt ? S.players.filter(function (p) { return p.item_rank === lastIt.rank; }) : [];
+    var my = itemByRank(me.item_rank);
+    put(app, top(),
+      h('h1', null, '추첨 끝!'),
+      h('p', { class: 'sub' }, '모두 선물을 받았어요. 즐거운 연말 보내세요.'),
+      my ? h('div', { class: 'stage' }, h('div', { class: 'card3d flip' }, h('div', { class: 'in' }, h('div', { class: 'face back' }),
+        h('div', { class: 'face front win' }, h('div', { class: 'big', style: 'font-size:26px' }, '내 선물'), h('div', { class: 'what' }, my.name, my.detail ? h('small', null, my.detail) : null))))) : null,
+      shipBox(me),
+      lastIt ? h('div', { class: 'panel' }, h('div', { class: 'champ' }, h('div', { class: 'k' }, '1등 선물'), h('div', { class: 'n' }, champ.map(function (p) { return p.name; }).join(', ') || '-'), h('div', { class: 'g' }, lastIt.name))) : null,
+      results(true));
+  }
+
+  function results(open) {
+    var rs = rounds().slice().sort(function (a, b) { return a.rank - b.rank; }), myId = meP() ? meP().id : null;
+    var list = h('ul', { class: 'res' }, rs.map(function (it) {
+      var ws = S.players.filter(function (p) { return p.item_rank === it.rank; });
+      return h('li', null,
+        h('div', { class: 'h' }, it.name, h('span', null, ws.length + ' / ' + qtyOf(it))),
+        ws.length ? h('div', { class: 'names' }, ws.map(function (p) { return h('span', { class: p.id === myId ? 'me' : null }, p.name); })) : h('div', { class: 'no' }, '아직 열지 않았어요'));
+    }));
+    var d = h('details', { class: 'more' }, h('summary', null, '선물별 당첨자 보기'), h('div', { class: 'panel', style: 'margin-top:10px' }, list));
+    if (open) d.open = true;
+    return d;
+  }
+
+  /* 카운트다운 → 카드 뒤집기 → 결과 */
+  function playReveal(me) {
+    S.anim = true;
+    app.dataset.view = 'anim:' + S.st.round_no;
+    var r = S.st.round_no, inThis = me.round_no === r || me.item_rank == null, won = me.round_no === r, it = roundItem(r);
+    if (inThis && boardDlg.open) boardDlg.close();   // 내 카드가 뒤집히는 순간은 놓치지 않게
+    put(app, top(), me.round_no !== r && me.item_rank != null ? mineBar(me) : null, it ? roundHead(r, it) : null, inThis ? h('div', { class: 'stage' }, backCard(false)) : null);
+    if (inThis) frontFill(me, r);
+    var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var cd = h('div', { class: 'cd', 'aria-live': 'assertive' }); document.body.appendChild(cd);
+    var n = 3;
+    (function tick() {
+      if (n > 0) { put(cd, h('span', null, String(n))); vibrate(30); n--; setTimeout(tick, reduce ? 300 : 750); return; }
+      cd.remove();
+      var c = document.getElementById('card');
+      if (c) c.classList.add('flip');
+      setTimeout(function () {
+        if (won) { vibrate([120, 60, 120, 60, 260]); confetti(); }
+        S.anim = false;
+        render();  // 그사이 진행자가 다음 선물로 넘어갔어도 최신 상태를 보여 줌
+      }, inThis ? (reduce ? 300 : 1500) : 200);
+    })();
+  }
+
+  function confetti() {
+    if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    var cv = h('canvas', { class: 'fx' }); document.body.appendChild(cv);
+    var dpr = Math.min(window.devicePixelRatio || 1, 2), W = cv.width = innerWidth * dpr, H = cv.height = innerHeight * dpr, ctx = cv.getContext('2d');
+    var cols = ['#f2c35b', '#ffffff', '#ffd98a', '#bc1d22', '#e0a92c'], ps = [];
+    for (var i = 0; i < 140; i++) ps.push({ x: W / 2 + (Math.random() - .5) * W * .3, y: H * .45, vx: (Math.random() - .5) * 16 * dpr, vy: (-Math.random() * 18 - 6) * dpr, s: (4 + Math.random() * 6) * dpr, r: Math.random() * 6, vr: (Math.random() - .5) * .3, c: cols[i % cols.length] });
+    var t0 = performance.now();
+    (function fr(t) {
+      var el = t - t0; ctx.clearRect(0, 0, W, H);
+      ps.forEach(function (p) { p.vy += .45 * dpr; p.vx *= .99; p.x += p.vx; p.y += p.vy; p.r += p.vr; ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.r); ctx.fillStyle = p.c; ctx.fillRect(-p.s / 2, -p.s / 4, p.s, p.s / 2); ctx.restore(); });
+      if (el < 2600) requestAnimationFrame(fr); else cv.remove();
+    })(t0);
+  }
+
+  /* ───── 선물별 당첨자 (진행 중에도 누구나) ───── */
+  var boardDlg = document.getElementById('boardDlg');
+  function openBoard() {
+    renderBoard();
+    if (boardDlg.showModal) { if (!boardDlg.open) boardDlg.showModal(); } else boardDlg.setAttribute('open', '');
+  }
+  function renderBoard() {
+    var st = S.st, rs = rounds(), cur = st.round_no, me = meP(), my = me ? itemByRank(me.item_rank) : null;
+    put(document.getElementById('boardBody'),
+      h('div', { class: 'board-sum' },
+        h('span', null, '선물이 정해진 사람 ' + S.players.filter(function (p) { return p.item_rank != null; }).length + '명'),
+        h('span', null, '남은 사람 ' + left().length + '명'),
+        my ? h('span', { class: 'mine-g' }, '내 선물: ' + my.name) : null),
+      h('ul', { class: 'res' }, rs.map(function (it, i) {
+        var r = i + 1, ws = S.players.filter(function (p) { return p.item_rank === it.rank; });
+        var opened = r < cur || (r === cur && (st.phase === 'revealed' || st.phase === 'done')), now = r === cur && st.phase === 'intro';
+        return h('li', { class: now ? 'now' : null },
+          h('span', { class: 'rl' }, (r === rs.length ? '마지막 라운드' : r + '라운드') + (now ? ' · 지금 추첨 중' : '')),
+          h('div', { class: 'h' }, it.name, h('span', null, (opened ? ws.length : 0) + ' / ' + qtyOf(it) + '명')),
+          opened ? h('div', { class: 'names' }, ws.map(function (p) { return h('span', { class: me && p.id === me.id ? 'me' : null }, p.name); }))
+            : h('div', { class: 'no' }, now ? '곧 공개해요' : '아직 열지 않았어요'));
+      })));
+  }
+
+  /* ───── 배송지 ───── */
+  var shipDlg = document.getElementById('shipDlg'), shipForm = document.getElementById('shipForm'), shipTarget = null;
+  function $(id) { return document.getElementById(id); }
+  function syncMode() { $('shipFields').hidden = shipForm.mode.value === 'office'; }
+  function openShip(p, row) {
+    // p: 참가자, row: 관리자 화면에서 연 경우 그 사람의 배송지(없으면 비움)
+    shipTarget = p;
+    var s = row || (meP() && p.id === meP().id ? S.myShip : null) || {};
+    var it = itemByRank(p.item_rank);
+    put($('shipWho'), (meP() && p.id === meP().id ? '' : p.name + '님 · ') + (it ? it.name : ''));
+    shipForm.mode.value = s.mode || 'ship';
+    $('sRecipient').value = s.recipient || (meP() && p.id === meP().id ? S.me.name : p.name) || '';
+    $('sPhone').value = s.phone || ''; $('sZip').value = s.zipcode || ''; $('sAddr1').value = s.address1 || ''; $('sAddr2').value = s.address2 || ''; $('sMemo').value = s.memo || '';
+    $('shipErr').hidden = true; $('shipSave').disabled = false; syncMode();
+    if (shipDlg.showModal) shipDlg.showModal(); else shipDlg.setAttribute('open', '');
+  }
+  shipForm.addEventListener('change', syncMode);
+  shipForm.addEventListener('submit', async function (ev) {
+    ev.preventDefault();
+    if (!shipTarget) return;
+    $('shipSave').disabled = true; $('shipErr').hidden = true;
+    try {
+      await call('gift_save_shipping', { p_player: shipTarget.id, p_mode: shipForm.mode.value, p_recipient: $('sRecipient').value, p_phone: $('sPhone').value,
+        p_zipcode: $('sZip').value, p_address1: $('sAddr1').value, p_address2: $('sAddr2').value, p_memo: $('sMemo').value });
+      shipDlg.close(); toast('배송지를 저장했어요.');
+      await loadMyShip(); if (isAdmin()) await loadShips();
+      render();
+    } catch (e) { $('shipErr').hidden = false; put($('shipErr'), e.message); $('shipSave').disabled = false; }
+  });
+  document.querySelectorAll('[data-close]').forEach(function (b) { b.addEventListener('click', function () { b.closest('dialog').close(); }); });
+
+  /* ───── 진행자 ───── */
+  async function hostDo(btn, fn, args, okMsg) {
+    if (S.busy) return;
+    S.busy = true; if (btn) btn.disabled = true;
+    try { await call(fn, args); if (okMsg) toast(okMsg); await pull(true); }
+    catch (e) { toast(e.message); }
+    finally { S.busy = false; if (btn) btn.disabled = false; renderBar(); }
+  }
+  function renderBar() {
+    var on = hosting() && S.st;
+    document.body.classList.toggle('hosting', !!on);
+    bar.hidden = !on;
+    if (!on) return;
+    var st = S.st, rs = rounds(), r = st.round_no, it = roundItem(r), nx = roundItem(r + 1), l = left().length;
+    var label, action;
+    if (st.phase === 'join') {
+      var over = st.players > total();
+      label = ['참가 ', h('b', null, st.players + '명'), ' / 선물 ' + total() + '개', over ? ' · 선물보다 많아요' : ''];
+      action = h('button', { class: 'btn', disabled: !st.players || over || !S.items.length, onclick: function (e) {
+        if (confirm(st.players + '명으로 참가를 마감할까요? 마감하면 새로 들어올 수 없어요.')) hostDo(e.currentTarget, 'gift_admin_close', {}, '참가를 마감했어요.');
+      } }, '참가 마감');
+    } else if (st.phase === 'ready') {
+      label = ['추첨 준비 끝 · ', h('b', null, st.players + '명')];
+      action = h('button', { class: 'btn gold', onclick: function (e) { hostDo(e.currentTarget, 'gift_admin_next', { p_from: 0 }); } }, '1라운드 선물 소개');
+    } else if (st.phase === 'intro') {
+      label = [h('b', null, r === rs.length ? '마지막' : 'ROUND ' + r), ' · ' + (it ? it.name : '') + ' ×' + (it ? qtyOf(it) : 0) + ' · 남은 ' + l + '명'];
+      action = h('button', { class: 'btn', onclick: function (e) { hostDo(e.currentTarget, 'gift_admin_reveal', { p_round: r }); } }, '카드 공개');
+    } else if (st.phase === 'revealed') {
+      label = [h('b', null, 'ROUND ' + r), ' 당첨 ' + winnersOf(r).length + '명 · 남은 ' + l + '명'];
+      action = h('button', { class: 'btn gold', disabled: !nx, onclick: function (e) { hostDo(e.currentTarget, 'gift_admin_next', { p_from: r }); } }, nx ? '다음 선물 소개' : '끝');
+    } else {
+      var got = S.ships ? S.ships.filter(function (x) { return x.mode; }).length : null;
+      label = [h('b', null, '추첨 끝'), got != null ? ' · 배송지 ' + got + ' / ' + st.players : ''];
+      action = h('button', { class: 'btn gold', onclick: function () { openAdmin(); } }, '배송지 보기');
+    }
+    put(bar, h('div', { class: 'in' },
+      h('div', { class: 'lbl' }, h('span', null, label), null),
+      h('div', { class: 'row' }, action, h('button', { class: 'btn line', type: 'button', onclick: function () { openAdmin(); } }, '관리'))));
+  }
+
+  var adminDlg = document.getElementById('adminDlg');
+  async function openAdmin() {
+    renderAdmin();
+    if (adminDlg.showModal) { if (!adminDlg.open) adminDlg.showModal(); } else adminDlg.setAttribute('open', '');
+    await loadShips(); renderAdmin(); renderBar();
+  }
+  document.getElementById('addForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var i = document.getElementById('addName'), v = i.value.trim();
+    if (v) { i.value = ''; hostDo(null, 'gift_admin_add', { p_name: v }, v + '님을 추가했어요.'); }
+  });
+  function renderAdmin() {
+    var st = S.st; if (!st) return;
+    document.getElementById('addForm').hidden = st.phase !== 'join';
+    var rs = rounds(), body = document.getElementById('adminBody');
+    var ships = S.ships || [];
+    var decided = ships.filter(function (x) { return x.item_rank != null; }), entered = decided.filter(function (x) { return x.mode; });
+    put(body,
+      h('div', { class: 'sec' },
+        h('h3', null, '참가자 ' + st.players + '명'),
+        h('div', { class: 'plist' }, S.players.map(function (p) {
+          return h('span', null, p.name, st.phase === 'join' ? h('button', { type: 'button', 'aria-label': p.name + ' 빼기', title: '빼기', onclick: function (e) { if (confirm(p.name + '님을 명단에서 뺄까요?')) hostDo(e.currentTarget, 'gift_admin_remove', { p_id: p.id }); } }, '×') : null);
+        }))),
+      h('div', { class: 'sec' },
+        h('h3', null, '추첨 순서'),
+        h('table', { class: 'plan' }, h('tbody', null, rs.map(function (x, i) {
+          return h('tr', null, h('td', { class: 'r' }, i + 1 === rs.length ? '마지막' : (i + 1) + 'R'), h('td', null, x.name), h('td', { class: 'q' }, x.draw_qty != null && x.draw_qty !== x.qty ? [h('s', null, '×' + x.qty), ' '] : null, '×' + qtyOf(x)));
+        }))),
+        S.items.some(function (x) { return x.draw_qty != null && x.draw_qty < x.qty; }) ? h('div', { class: 'warn' }, '참가자가 선물보다 적어서, 낮은 순위 선물부터 개수를 줄였어요.') : null),
+      h('div', { class: 'sec' },
+        h('h3', null, '배송지 ' + entered.length + ' / ' + decided.length),
+        decided.length ? h('ul', { class: 'ship-list' }, decided.map(function (x) {
+          var p = S.players.filter(function (q) { return q.id === x.player_id; })[0];
+          return h('li', null, h('span', null, x.name, h('small', null, x.gift)),
+            h('span', null, x.mode ? h('span', { class: 'st-ok' }, x.mode === 'office' ? '회사 수령' : '입력') : h('span', { class: 'st-no' }, '아직'),
+              p ? h('button', { class: 'linkbtn', type: 'button', onclick: function () { adminDlg.close(); openShip(p, x.mode ? x : null); } }, x.mode ? '수정' : '대신 입력') : null));
+        })) : h('p', { class: 'muted', style: 'font-size:14px;margin-top:6px' }, '선물이 정해진 사람이 아직 없어요.'),
+        h('button', { class: 'btn gold', type: 'button', style: 'margin-top:12px', disabled: !decided.length, onclick: downloadCsv }, '결과·배송지 내려받기 (엑셀용 CSV)')),
+      h('div', { class: 'sec' },
+        h('h3', null, '되돌리기'),
+        h('div', { class: 'host-bar' },
+          st.phase === 'ready' ? h('button', { class: 'btn line', type: 'button', onclick: function (e) { hostDo(e.currentTarget, 'gift_admin_reopen', {}, '참가를 다시 열었어요.'); } }, '참가 다시 열기') : null,
+          h('button', { class: 'btn line', type: 'button', onclick: function (e) {
+            var t = prompt('참가자, 결과, 배송지를 모두 지워요. 배송이 끝난 뒤에 쓰세요. 계속하려면 초기화라고 입력하세요.');
+            if (t === '초기화') hostDo(e.currentTarget, 'gift_admin_reset', { p_confirm: t }, '처음으로 돌렸어요.');
+          } }, '처음부터 다시'))));
+  }
+  async function downloadCsv() {
+    await loadShips();
+    var rows = [['순위', '선물', '이름', '포털 계정', '라운드', '받는 방법', '받는 분', '휴대폰', '우편번호', '주소', '상세 주소', '메모', '입력 시각']];
+    (S.ships || []).forEach(function (x) {
+      rows.push([x.item_rank, x.gift, x.name, x.email, x.round_no, x.mode === 'office' ? '회사 수령' : x.mode === 'ship' ? '택배' : '미입력',
+        x.recipient, x.phone, x.zipcode ? '="' + x.zipcode + '"' : '', x.address1, x.address2, x.memo, x.updated_at ? new Date(x.updated_at).toLocaleString('ko-KR') : '']);
+    });
+    var csv = '﻿' + rows.map(function (r) { return r.map(function (v) { v = String(v == null ? '' : v); return /^="/.test(v) ? v : /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(','); }).join('\r\n');
+    var a = h('a', { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })), download: '연말선물_결과_배송지.csv' });
+    document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }
+
+  /* ───── 시작 ───── */
+  function toLogin() {
+    var last = 0; try { last = Number(sessionStorage.getItem(SSO_KEY)) || 0; } catch (e) {}
+    if (Date.now() - last < 30000) return fatal('로그인을 확인하지 못했어요', '포털에 로그인한 뒤에도 확인하지 못했어요. 포털에서 다시 로그인해 보세요.', h('a', { class: 'btn', href: '../', style: 'margin-top:14px;text-decoration:none' }, '통합 포털로'));
+    try { sessionStorage.setItem(SSO_KEY, String(Date.now())); } catch (e) {}
+    location.replace('../?next=' + encodeURIComponent(location.href));
+  }
+  async function boot() {
+    if (!window.supabase || !SB_URL || !SB_KEY || /YOUR-/.test(SB_URL + SB_KEY)) return fatal('설정을 읽지 못했어요', '포털 설정(config.js)을 읽지 못했어요. 포털 관리자에게 알려 주세요.');
+    sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { storage: authStorage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
+    var sess = null; try { sess = (await sb.auth.getSession()).data.session; } catch (e) {}
+    if (!sess) return toLogin();
+    try { S.me = await call('gift_me'); try { sessionStorage.removeItem(SSO_KEY); } catch (e) {} }
+    catch (e) {
+      if (e.code !== 'P0001' && (e.status === 401 || /^PGRST30/.test(e.code || '') || /JWT/i.test(e.message))) return toLogin();   // 로그인이 끝났거나 잘못됨
+      return fatal('참가할 수 없어요', e.message, h('a', { class: 'btn', href: '../', style: 'margin-top:14px;text-decoration:none' }, '통합 포털로'));
+    }
+    await pull(true);
+    try { sb.channel('gift-state').on('postgres_changes', { event: '*', schema: 'public', table: 'gift_state' }, function () { pull(); }).subscribe(); }
+    catch (e) { /* 실시간이 안 되면 3초마다 확인으로 따라감 */ }
+    setInterval(function () { if (!document.hidden) pull(); }, 3000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) { pull(); if (wake === null && meP()) keepAwake(); } });
+    document.addEventListener('pointerdown', function () { if (meP()) keepAwake(); }, { once: true });
+  }
+  boot();
+})();
+</script>
+</body>
+</html>
