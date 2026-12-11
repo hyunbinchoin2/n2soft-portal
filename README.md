@@ -112,13 +112,18 @@ Supabase 기본 메일은 로그인 **링크**를 보냅니다. 이 포털은 **
 - 내용:
 
 ```html
-<h2>엔투소프트 통합 포털 인증번호</h2>
-<p>아래 인증번호를 로그인 화면에 입력하세요. 10분 동안 쓸 수 있습니다.</p>
-<p style="font-size:28px;font-weight:700;letter-spacing:6px">{{ .Token }}</p>
-<p>본인이 요청하지 않았다면 이 메일은 무시하세요.</p>
+<div style="font-family:-apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;color:#15181d;max-width:480px">
+<h2 style="margin:0 0 8px;font-size:20px">엔투소프트 통합 포털 인증번호</h2>
+<p style="margin:0 0 16px;color:#4b515a">아래 인증번호를 로그인 화면에 입력하세요. 10분 동안 쓸 수 있습니다.</p>
+<p style="margin:0 0 18px;font-size:32px;font-weight:700;letter-spacing:6px">{{ .Token }}</p>
+<p style="margin:0 0 20px"><a href="https://portal.n2soft.co.kr/otp/#{{ .Token }}" style="display:inline-block;background:#bc1d22;color:#ffffff;text-decoration:none;font-weight:700;font-size:16px;padding:12px 24px;border-radius:10px">인증번호 복사하기</a></p>
+<p style="margin:0;color:#6b7079;font-size:13px">버튼을 누르면 인증번호가 복사됩니다. 같은 브라우저에 포털 로그인 화면이 열려 있으면 바로 입력되어 로그인됩니다.<br>본인이 요청하지 않았다면 이 메일은 무시하세요.</p>
+</div>
 ```
 
-메일에 링크를 넣지 않는 이유가 있습니다. 회사 메일의 보안 검사기가 링크를 미리 열어 버리면 로그인 링크가 이미 쓴 것으로 처리되는 문제가 자주 생기는데, 인증번호 방식은 이 문제를 피할 수 있습니다.
+로그인 **링크**는 넣지 않습니다. 회사 메일의 보안 검사기가 링크를 미리 열어 버리면 로그인 링크가 이미 쓴 것으로 처리되는 문제가 자주 생기기 때문입니다.
+'인증번호 복사하기' 버튼은 로그인 링크가 아니라 `/otp/` 페이지를 여는 버튼이라 이 문제가 없습니다. 이 페이지는 인증번호를 복사하고, 같은 브라우저에 포털 로그인 화면(인증번호 입력 중)이 열려 있으면 그 화면에 바로 넣어 로그인합니다. 인증번호는 주소의 `#` 뒤에 있어 서버로 가지 않고, 페이지가 열리자마자 주소에서 지웁니다.
+포털의 인증번호 칸에 메일 내용을 통째로 붙여 넣어도 숫자만 골라 바로 로그인합니다.
 
 **④ Gmail로 메일 보내기 (직원에게 보내려면 필수)**
 

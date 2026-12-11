@@ -1478,6 +1478,17 @@
     e.preventDefault();
     if (!ui.busy && SUBMIT[f.dataset.submit]) SUBMIT[f.dataset.submit](f);
   });
+  // 인증번호 칸에 붙여 넣으면 숫자만 골라 바로 로그인 (메일 글자를 통째로 붙여 넣어도 됨)
+  $app.addEventListener('paste', function (e) {
+    var el = e.target;
+    if (!el || el.id !== 'lg-code' || ui.busy) return;
+    var t = ((e.clipboardData || window.clipboardData) || { getData: function () { return ''; } }).getData('text') || '';
+    var m = /^[\d\s-]{6,14}$/.test(t.trim()) ? [t.replace(/\D/g, '')] : t.match(/(^|\D)(\d{6,10})(?!\d)/);
+    var code = m ? (m.length > 2 ? m[2] : m[0]) : '';
+    if (!/^\d{6,10}$/.test(code)) return;
+    e.preventDefault(); el.value = code;
+    if (el.form) SUBMIT.verifyCode(el.form);
+  });
   $app.addEventListener('input', function (e) {
     var el = e.target;
     if (el.id === 'svc-search') {
@@ -1562,6 +1573,42 @@
   window.addEventListener('hashchange', function () {
     ui.flash = null; ui.pendingDel = null; ui.pendingUserDel = null; ui.pdel = null; ui.deptEdit = null; ui.deptDel = null; ui.deptErr = ''; ui.deptNew = '';
     render(); window.scrollTo(0, 0);
+  });
+
+  /* ---------- 메일의 '인증번호 복사하기' 버튼 → 열려 있는 로그인 화면에 바로 넣기 ----------
+     메일 버튼은 /otp/ 페이지를 엽니다. 그 페이지가 같은 브라우저의 이 화면으로 번호를 보내면,
+     인증번호를 기다리는 중일 때만 받아서 바로 로그인합니다. 로그인 링크가 아니라서
+     메일 보안 검사기가 미리 열어도 인증번호가 쓰이지 않습니다. */
+  var OTP_CH = null, OTP_CLAIM = 'n2portal:otp-claim';
+  function otpWaiting(code) { return !session && ui.step === 'code' && !ui.busy && /^\d{6,10}$/.test(code) && !!document.getElementById('lg-code'); }
+  function useOtp(code) {
+    var c = null; try { c = JSON.parse(LOCAL.get(OTP_CLAIM) || 'null'); } catch (e) {}
+    if (c && c.code === code && Date.now() - c.t < 15000) return false;   // 다른 탭이 이미 받음
+    if (!otpWaiting(code)) return false;
+    LOCAL.set(OTP_CLAIM, JSON.stringify({ code: code, t: Date.now() }));
+    var inp = document.getElementById('lg-code'); inp.value = code; SUBMIT.verifyCode(inp.form);
+    try { if (OTP_CH) OTP_CH.postMessage({ ack: code }); } catch (e) {}
+    LOCAL.set('n2portal:otp-ack', JSON.stringify({ code: code, t: Date.now() }));
+    return true;
+  }
+  // 포털 탭이 여러 개 열려 있어도 한 탭만 받도록 브라우저 잠금을 씀(없으면 약간 늦춰 순서를 정함)
+  function takeOtp(code) {
+    code = String(code || '');
+    if (!otpWaiting(code)) return;
+    if (navigator.locks && navigator.locks.request) {
+      navigator.locks.request('n2portal-otp', { ifAvailable: true }, function (lock) {
+        if (!lock || !useOtp(code)) return;
+        return new Promise(function (r) { setTimeout(r, 4000); });   // 잠깐 잡고 있어 다른 탭이 못 받게
+      }).catch(function () {});
+    } else setTimeout(function () { useOtp(code); }, Math.random() * 200);
+  }
+  try {
+    OTP_CH = new BroadcastChannel('n2portal-otp');
+    OTP_CH.onmessage = function (e) { var c = e.data && e.data.code; if (c) takeOtp(c); };
+  } catch (e) { OTP_CH = null; }
+  window.addEventListener('storage', function (e) {   // BroadcastChannel이 없는 옛 브라우저용
+    if (OTP_CH || e.key !== 'n2portal:otp' || !e.newValue) return;
+    try { var v = JSON.parse(e.newValue); if (v && Date.now() - v.t < 15000) takeOtp(v.code); } catch (x) {}
   });
 
   boot();
