@@ -173,6 +173,13 @@ dialog[open]{animation:dlg .22s var(--e)}
 .seg2 input{position:absolute;opacity:0;pointer-events:none}
 .seg2 label:has(input:checked){border-color:var(--ink);background:var(--ink);color:#fff}
 .privacy{font-size:12.5px;color:var(--ink-3);margin-top:12px}
+.zip-row{display:flex;gap:8px}
+.zip-row .input{flex:1;min-width:0}
+.zip-row .btn{flex:none;width:auto;min-height:48px;padding:0 16px}
+.addr-box{margin-top:12px;border:1.5px solid var(--ink);border-radius:14px;overflow:hidden}
+.addr-top{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 6px 6px 12px;font-size:13px;color:var(--ink-2);background:var(--wash)}
+.addr-top .dlg-x{width:32px;height:32px;font-size:16px}
+.addr-frame{height:min(440px,58dvh);position:relative}
 .opt{font-weight:400;color:var(--ink-3);font-size:12.5px}
 
 /* 배송지 안내 */
@@ -244,8 +251,13 @@ img.th{display:block;object-fit:contain;background:#fff;border-radius:10px;flex:
       <div id="shipFields">
         <div class="field"><label for="sRecipient">받는 분</label><input class="input" id="sRecipient" maxlength="30" autocomplete="name"></div>
         <div class="field"><label for="sPhone">휴대폰 번호</label><input class="input" id="sPhone" inputmode="tel" autocomplete="tel" placeholder="010-1234-5678" maxlength="16"></div>
-        <div class="field"><label for="sZip">우편번호 <span class="opt">(알면)</span></label><input class="input" id="sZip" inputmode="numeric" autocomplete="postal-code" maxlength="5" placeholder="예: 06236"></div>
-        <div class="field"><label for="sAddr1">주소</label><input class="input" id="sAddr1" maxlength="200" autocomplete="address-line1" placeholder="도로명 주소"></div>
+        <div class="field"><label for="sZip">우편번호</label>
+          <div class="zip-row"><input class="input" id="sZip" inputmode="numeric" autocomplete="postal-code" maxlength="5" placeholder="주소 검색으로 채워져요"><button class="btn line small" type="button" id="addrBtn">주소 검색</button></div></div>
+        <div class="addr-box" id="addrBox" hidden>
+          <div class="addr-top"><span>도로명, 건물명, 지번으로 검색하세요</span><button class="dlg-x" type="button" id="addrClose" aria-label="주소 검색 닫기">×</button></div>
+          <div class="addr-frame" id="addrFrame"></div>
+        </div>
+        <div class="field"><label for="sAddr1">주소</label><input class="input" id="sAddr1" maxlength="200" autocomplete="address-line1" placeholder="주소 검색을 누르거나 직접 입력"></div>
         <div class="field"><label for="sAddr2">상세 주소</label><input class="input" id="sAddr2" maxlength="100" autocomplete="address-line2" placeholder="동, 호수"></div>
       </div>
       <div class="field"><label for="sMemo">메모 <span class="opt">(선택)</span></label><input class="input" id="sMemo" maxlength="100" placeholder="예: 문 앞에 놓아 주세요"></div>
@@ -794,10 +806,55 @@ img.th{display:block;object-fit:contain;background:#fff;border-radius:10px;flex:
     shipForm.mode.value = s.mode || 'ship';
     $('sRecipient').value = s.recipient || (meP() && p.id === meP().id ? S.me.name : p.name) || '';
     $('sPhone').value = s.phone || ''; $('sZip').value = s.zipcode || ''; $('sAddr1').value = s.address1 || ''; $('sAddr2').value = s.address2 || ''; $('sMemo').value = s.memo || '';
-    $('shipErr').hidden = true; $('shipSave').disabled = false; syncMode();
+    $('shipErr').hidden = true; $('shipSave').disabled = false; syncMode(); closeAddr();
     if (shipDlg.showModal) shipDlg.showModal(); else shipDlg.setAttribute('open', '');
   }
   shipForm.addEventListener('change', syncMode);
+
+  /* 주소 검색: 카카오(다음) 우편번호 서비스. 누구나 쓰는 무료 서비스로 키가 필요 없습니다.
+     '주소 검색'을 누를 때만 카카오 스크립트를 불러오고, 고른 주소는 아래 칸에 채우기만 합니다.
+     불러오지 못하면 지금처럼 직접 입력하면 됩니다. */
+  var POSTCODE_JS = 'https://t1.daumcdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js', postcodeP = null;
+  function loadPostcode() {
+    if (window.daum && window.daum.Postcode) return Promise.resolve();
+    if (postcodeP) return postcodeP;
+    postcodeP = new Promise(function (ok, no) {
+      var sc = document.createElement('script'), t = setTimeout(function () { no(new Error('timeout')); }, 10000);
+      sc.src = POSTCODE_JS; sc.async = true;
+      sc.onload = function () { clearTimeout(t); window.daum && window.daum.Postcode ? ok() : no(new Error('missing')); };
+      sc.onerror = function () { clearTimeout(t); no(new Error('load')); };
+      document.head.appendChild(sc);
+    }).catch(function (e) { postcodeP = null; throw e; });
+    return postcodeP;
+  }
+  function closeAddr() { $('addrBox').hidden = true; put($('addrFrame')); }
+  function pickAddr(d) {
+    d = d || {};
+    var jibun = d.userSelectedType === 'J', addr = String((jibun ? d.jibunAddress : d.roadAddress) || d.address || '').trim(), extra = '';
+    if (!jibun) {   // 도로명 주소 뒤에 동 이름과 아파트 이름을 괄호로(우체국 표기 방식)
+      if (d.bname && /[동로가]$/.test(d.bname)) extra = String(d.bname);
+      if (d.buildingName && d.apartment === 'Y') extra += (extra ? ', ' : '') + String(d.buildingName);
+      if (extra) addr += ' (' + extra + ')';
+    }
+    var zip = String(d.zonecode || '').replace(/\D/g, '');
+    if (!addr) return;
+    $('sZip').value = /^\d{5}$/.test(zip) ? zip : '';
+    $('sAddr1').value = addr.slice(0, 200);
+    closeAddr();
+    $('sAddr2').focus();
+  }
+  $('addrClose').addEventListener('click', closeAddr);
+  $('addrBtn').addEventListener('click', async function () {
+    var b = this; b.disabled = true; $('shipErr').hidden = true;
+    try {
+      await loadPostcode();
+      put($('addrFrame')); $('addrBox').hidden = false;
+      new window.daum.Postcode({ oncomplete: pickAddr, width: '100%', height: '100%' }).embed($('addrFrame'), { autoClose: false });
+      $('addrBox').scrollIntoView({ block: 'nearest' });
+    } catch (e) {
+      $('shipErr').hidden = false; put($('shipErr'), '주소 검색을 열지 못했어요. 주소를 직접 입력해 주세요.');
+    } finally { b.disabled = false; }
+  });
   shipForm.addEventListener('submit', async function (ev) {
     ev.preventDefault();
     if (!shipTarget) return;
