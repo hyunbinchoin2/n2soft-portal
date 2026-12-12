@@ -814,14 +814,16 @@ img.th{display:block;object-fit:contain;background:#fff;border-radius:10px;flex:
   /* 주소 검색: 카카오(다음) 우편번호 서비스. 누구나 쓰는 무료 서비스로 키가 필요 없습니다.
      '주소 검색'을 누를 때만 카카오 스크립트를 불러오고, 고른 주소는 아래 칸에 채우기만 합니다.
      불러오지 못하면 지금처럼 직접 입력하면 됩니다. */
-  var POSTCODE_JS = 'https://t1.daumcdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js', postcodeP = null;
+  // 카카오가 안내한 새 주소(t1.kakaocdn.net). 옛 주소(t1.daumcdn.net)는 2026년 말에 끝남
+  var POSTCODE_JS = 'https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js', postcodeP = null;
+  function PostcodeAPI() { return (window.kakao && window.kakao.Postcode) || (window.daum && window.daum.Postcode) || null; }
   function loadPostcode() {
-    if (window.daum && window.daum.Postcode) return Promise.resolve();
+    if (PostcodeAPI()) return Promise.resolve();
     if (postcodeP) return postcodeP;
     postcodeP = new Promise(function (ok, no) {
       var sc = document.createElement('script'), t = setTimeout(function () { no(new Error('timeout')); }, 10000);
       sc.src = POSTCODE_JS; sc.async = true;
-      sc.onload = function () { clearTimeout(t); window.daum && window.daum.Postcode ? ok() : no(new Error('missing')); };
+      sc.onload = function () { clearTimeout(t); PostcodeAPI() ? ok() : no(new Error('missing')); };
       sc.onerror = function () { clearTimeout(t); no(new Error('load')); };
       document.head.appendChild(sc);
     }).catch(function (e) { postcodeP = null; throw e; });
@@ -849,7 +851,8 @@ img.th{display:block;object-fit:contain;background:#fff;border-radius:10px;flex:
     try {
       await loadPostcode();
       put($('addrFrame')); $('addrBox').hidden = false;
-      new window.daum.Postcode({ oncomplete: pickAddr, width: '100%', height: '100%' }).embed($('addrFrame'), { autoClose: false });
+      var Postcode = PostcodeAPI();
+      new Postcode({ oncomplete: pickAddr, width: '100%', height: '100%' }).embed($('addrFrame'), { autoClose: false });
       $('addrBox').scrollIntoView({ block: 'nearest' });
     } catch (e) {
       $('shipErr').hidden = false; put($('shipErr'), '주소 검색을 열지 못했어요. 주소를 직접 입력해 주세요.');
